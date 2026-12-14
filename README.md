@@ -113,17 +113,23 @@ Terminal=false
 StartupWMClass=nan_leaf
 """)
 os.chmod(desktop_file, 0o755)
-subprocess.run(["update-desktop-database", desktop_dir], stderr=subprocess.DEVNULL)
 
-bashrc = os.path.expanduser("~/.bashrc")
-if os.path.exists(bashrc):
-    content = open(bashrc).read()
-    if ".local/bin" not in content:
-        with open(bashrc, "a") as f:
-            f.write("\nexport PATH=\"HOME/.local/bin:PATH\"\n")
+try:
+    subprocess.run(["update-desktop-database", desktop_dir], stderr=subprocess.DEVNULL)
+except FileNotFoundError:
+    pass
+
+for rc in ("~/.bashrc", "~/.zshrc", "~/.profile"):
+    rc_path = os.path.expanduser(rc)
+    if os.path.exists(rc_path):
+        content = open(rc_path).read()
+        if ".local/bin" not in content:
+            with open(rc_path, "a") as f:
+                f.write("\nexport PATH=\"$HOME/.local/bin:$PATH\"\n")
 
 print("Готово! Ярлык создан, запуск из терминала: nanleaf")
 '
+
 ```
 
 После установки приложение можно запускать из меню программ или командой **`nanleaf`** в терминале.
