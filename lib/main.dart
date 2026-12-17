@@ -274,6 +274,7 @@ class ContentSegment {
   final bool isCode;
   final bool isSketch;
   final bool isImage;
+  final bool isTable;
   final String language;
   final String imageAlt;
   final String content;
@@ -284,6 +285,7 @@ class ContentSegment {
     this.isCode = false,
     this.isSketch = false,
     this.isImage = false,
+    this.isTable = false,
     this.language = '',
     this.imageAlt = '',
     required this.content,
@@ -292,11 +294,10 @@ class ContentSegment {
   });
 }
 
-
 List<ContentSegment> parseContentSegments(String body) {
   final segments = <ContentSegment>[];
   final regex = RegExp(
-    r'```([a-zA-Z0-9_+-]*)\n([\s\(\S\)]*?)```|:::sketch\s*\n([\s\S]*?)\n:::|!\[([^\]]*)\]\(([^)]+)\)',
+    r'```([a-zA-Z0-9_+-]*)\n([\s\(\S\)]*?)```|:::sketch\s*\n([\s\S]*?)\n:::|:::table\s*\n([\s\S]*?)\n:::|!\[([^\]]*)\]\(([^)]+)\)',
     multiLine: true,
   );
   int lastEnd = 0;
@@ -315,11 +316,18 @@ List<ContentSegment> parseContentSegments(String body) {
         startOffset: match.start,
         endOffset: match.end,
       ));
-    } else if (match.group(5) != null) {
+    } else if (match.group(4) != null) {
+      segments.add(ContentSegment(
+        isTable: true,
+        content: (match.group(4) ?? '').trim(),
+        startOffset: match.start,
+        endOffset: match.end,
+      ));
+    } else if (match.group(6) != null) {
       segments.add(ContentSegment(
         isImage: true,
-        imageAlt: (match.group(4) ?? '').trim(),
-        content: (match.group(5) ?? '').trim(),
+        imageAlt: (match.group(5) ?? '').trim(),
+        content: (match.group(6) ?? '').trim(),
         startOffset: match.start,
         endOffset: match.end,
       ));
@@ -346,7 +354,6 @@ List<ContentSegment> parseContentSegments(String body) {
 
   return segments;
 }
-
 
 
 
@@ -1478,6 +1485,12 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       return true;
     }
 
+    final route = ModalRoute.of(context);
+    final isModalDialogOpen = route != null && !route.isCurrent;
+    if (isModalDialogOpen && !_isQuickSearchOpen && !_isSketchBoardOpen) {
+      return false;
+    }
+
     if (event.physicalKey == PhysicalKeyboardKey.altLeft ||
         event.physicalKey == PhysicalKeyboardKey.altRight) {
       final showHints = _isEditing &&
@@ -1496,7 +1509,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     final shift = HardwareKeyboard.instance.isShiftPressed;
 
     if (!ctrl &&
-        !alt &&
+        alt &&
         !shift &&
         event is KeyDownEvent &&
         event.physicalKey == PhysicalKeyboardKey.slash) {
@@ -1524,7 +1537,16 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       return false;
     }
 
-
+    if (alt &&
+        !ctrl &&
+        !_isQuickSearchOpen &&
+        !_isSketchBoardOpen &&
+        _activeNote != null &&
+        event is KeyDownEvent &&
+        event.physicalKey == PhysicalKeyboardKey.keyM) {
+      _showLeafEmojiPicker(_activeNote!, _atm.leafTint);
+      return true;
+    }
 
     if (_isEditing &&
         !_isQuickSearchOpen &&
@@ -1534,36 +1556,42 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         event is KeyDownEvent) {
       final k = event.physicalKey;
       if (k == PhysicalKeyboardKey.digit1) {
-        _insertLineSnippet('# ');
+        _toggleHeading(level: 1);
         return true;
       }
 
       if (k == PhysicalKeyboardKey.digit2) {
-        _insertLineSnippet('## ');
+        _toggleHeading(level: 2);
         return true;
       }
+
       if (k == PhysicalKeyboardKey.digit3) {
-        _insertLineSnippet('- ');
+        _toggleSelectedLinesList(numbered: false);
         return true;
       }
+
       if (k == PhysicalKeyboardKey.digit4) {
-        _insertNumberedItem();
+        _toggleSelectedLinesList(numbered: true);
         return true;
       }
+
       if (k == PhysicalKeyboardKey.digit5) {
         _insertLineSnippet('\n---\n');
         return true;
       }
+
+      
       if (k == PhysicalKeyboardKey.digit6) {
-        _insertEmoji('**текст**');
+        _toggleInlineMarker();
         return true;
       }
+
       if (k == PhysicalKeyboardKey.digit7) {
-        _insertLineSnippet('=*  *=');
+        _toggleCalloutBlock();
         return true;
       }
       if (k == PhysicalKeyboardKey.keyQ) {
-        _insertEmoji('#');
+        _toggleInlineTag();
         return true;
       }
       if (k == PhysicalKeyboardKey.keyW) {
@@ -1571,7 +1599,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         return true;
       }
       if (k == PhysicalKeyboardKey.keyE) {
-        _insertCodeTemplate();
+        _toggleCodeBlock();
         return true;
       }
       if (k == PhysicalKeyboardKey.keyR) {
@@ -1590,7 +1618,12 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         _showEditorEmojiPicker(_atm.leafTint);
         return true;
       }
+      if (k == PhysicalKeyboardKey.keyG) {
+        _insertTableBlock();
+        return true;
+      }
     }
+
 
     if (_isQuickSearchOpen && event is KeyDownEvent) {
       final isShift = HardwareKeyboard.instance.isShiftPressed;
@@ -1677,6 +1710,56 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         return true;
       }
     }
+    
+    if (alt && !_isQuickSearchOpen && !_isSketchBoardOpen && _activeNote != null) {
+      if (event.physicalKey == PhysicalKeyboardKey.arrowUp ||
+          event.physicalKey == PhysicalKeyboardKey.arrowDown) {
+        final availableCats = _categories.where((c) => c != 'Все').toList();
+        if (availableCats.isEmpty) {
+          availableCats.add('Без категории');
+        }
+        final curIdx = availableCats.indexOf(_activeNote!.category);
+        final delta =
+            event.physicalKey == PhysicalKeyboardKey.arrowDown ? 1 : -1;
+        final nextIdx = curIdx < 0
+            ? 0
+            : (curIdx + delta + availableCats.length) % availableCats.length;
+        setState(() {
+          _activeNote!.category = availableCats[nextIdx];
+          _activeNote!.updatedAt = DateTime.now().millisecondsSinceEpoch;
+        });
+        _saveData();
+        playSound('audio-volume-change');
+        return true;
+      }
+    }
+    
+
+    if (alt && !_isQuickSearchOpen && _activeNote == null) {
+      if (event.physicalKey == PhysicalKeyboardKey.arrowUp ||
+          event.physicalKey == PhysicalKeyboardKey.arrowDown) {
+        final allCats = <String>[
+          'Все',
+          ..._categories.where((c) => c != 'Все'),
+        ];
+        if (allCats.length > 1) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          final curIdx = allCats.indexOf(_selectedCategory);
+          final delta =
+              event.physicalKey == PhysicalKeyboardKey.arrowDown ? 1 : -1;
+          final nextIdx = curIdx < 0
+              ? 0
+              : (curIdx + delta + allCats.length) % allCats.length;
+          setState(() {
+            _selectedCategory = allCats[nextIdx];
+            _gardenSelectedIndex = -1;
+          });
+          playSound('audio-volume-change');
+        }
+        return true;
+      }
+    }
+
 
     if (_activeNote == null && !_isQuickSearchOpen && !ctrl && !alt) {
       final isTyping =
@@ -1748,14 +1831,14 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     }
 
     if (ctrl && event.physicalKey == PhysicalKeyboardKey.keyN) {
-      if (!_isQuickSearchOpen) {
+      if (!_isQuickSearchOpen && _activeNote == null) {
         Future.microtask(_createNewNote);
       }
       return true;
     }
-    
+
     if (alt &&
-        event.physicalKey == PhysicalKeyboardKey.keyR &&
+        event.physicalKey == PhysicalKeyboardKey.keyN &&
         _activeNote != null &&
         !_isQuickSearchOpen &&
         !_isSketchBoardOpen) {
@@ -1767,7 +1850,8 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       playSound('audio-volume-change');
       return true;
     }
-    
+
+
     
     if (_isSketchBoardOpen && ctrl) {
       if (event.physicalKey == PhysicalKeyboardKey.keyZ) {
@@ -1998,6 +2082,63 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
   
 
+  Future<Directory> _writeBackupBundle(
+      Directory targetBundleDir, DateTime now) async {
+    if (!await targetBundleDir.exists()) {
+      await targetBundleDir.create(recursive: true);
+    }
+    final bundleImagesDir = Directory('${targetBundleDir.path}/images');
+    final imgRegex = RegExp(r'!\[([^\]]*)\]\(([^)\n]+)\)');
+    final copiedMap = <String, String>{};
+
+    final serializedNotes = <Map<String, dynamic>>[];
+    for (final note in _notes) {
+      final jsonMap = note.toJson();
+      var body = (jsonMap['body'] ?? '').toString();
+
+      for (final m in imgRegex.allMatches(body).toList()) {
+        final fullMatch = m.group(0)!;
+        final alt = m.group(1)!;
+        final rawPath = m.group(2)!.trim();
+        if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
+          continue;
+        }
+        final cleanPath = rawPath.startsWith('file://')
+            ? Uri.parse(rawPath).toFilePath()
+            : rawPath;
+        final srcFile = File(cleanPath);
+        if (await srcFile.exists()) {
+          if (!await bundleImagesDir.exists()) {
+            await bundleImagesDir.create(recursive: true);
+          }
+          final fileName = srcFile.uri.pathSegments.last;
+          if (!copiedMap.containsKey(cleanPath)) {
+            await srcFile.copy('${bundleImagesDir.path}/$fileName');
+            copiedMap[cleanPath] = 'images/$fileName';
+          }
+          body = body.replaceAll(fullMatch, '![$alt](${copiedMap[cleanPath]})');
+        }
+      }
+
+      jsonMap['body'] = body;
+      serializedNotes.add(jsonMap);
+    }
+
+    final payload = const JsonEncoder.withIndent('  ').convert({
+      'app': 'NanLeaf',
+      'exportedAt': now.toIso8601String(),
+      'categories': _categories,
+      'notes': serializedNotes,
+    });
+
+    final jsonFile = File('${targetBundleDir.path}/backup.json');
+    final tempFile = File('${jsonFile.path}.tmp');
+    await tempFile.writeAsString(payload, flush: true);
+    await tempFile.rename(jsonFile.path);
+
+    return targetBundleDir;
+  }
+
   Future<void> _exportBackup() async {
     try {
       final home = Platform.environment['HOME'] ?? '.';
@@ -2006,23 +2147,20 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         await dir.create(recursive: true);
       }
       final now = DateTime.now();
+      String two(int n) => n.toString().padLeft(2, '0');
       final stamp =
-          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}-${now.minute.toString().padLeft(2, '0')}';
-      final file = File('${dir.path}/nanleaf_backup_$stamp.json');
-      await file.writeAsString(const JsonEncoder.withIndent('  ').convert({
-        'app': 'NanLeaf',
-        'exportedAt': now.toIso8601String(),
-        'categories': _categories,
-        'notes': _notes.map((e) => e.toJson()).toList(),
-      }));
+          '${now.year}-${two(now.month)}-${two(now.day)}_${two(now.hour)}-${two(now.minute)}';
+      final bundleDir = Directory('${dir.path}/nanleaf_backup_$stamp');
+
+      await _writeBackupBundle(bundleDir, now);
       playSound('message-new-instant');
-      _showStatusSnack('Бэкап сохранён: ${file.path}');
+      _showStatusSnack('Бэкап с картинками сохранён: ${bundleDir.path}');
     } catch (e) {
       _showStatusSnack('Ошибка при создании бэкапа: $e');
     }
   }
 
-  Future<void> _createAutoBackup({int maxBackups = 30}) async {
+  Future<void> _createAutoBackup({int maxBackups = 15}) async {
     try {
       if (_notes.isEmpty) return;
 
@@ -2037,31 +2175,22 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       final stamp =
           '${now.year}-${two(now.month)}-${two(now.day)}_${two(now.hour)}-${two(now.minute)}-${two(now.second)}';
 
-      final targetFile = File('${dir.path}/auto_backup_$stamp.json');
-      final payload = const JsonEncoder.withIndent('  ').convert({
-        'app': 'NanLeaf',
-        'exportedAt': now.toIso8601String(),
-        'categories': _categories,
-        'notes': _notes.map((e) => e.toJson()).toList(),
-      });
+      final bundleDir = Directory('${dir.path}/auto_backup_$stamp');
+      await _writeBackupBundle(bundleDir, now);
 
-      final tempFile = File('${targetFile.path}.tmp');
-      await tempFile.writeAsString(payload, flush: true);
-      await tempFile.rename(targetFile.path);
-
-      final autoFiles = dir
+      final autoDirs = dir
           .listSync()
-          .whereType<File>()
-          .where((f) {
-            final name = f.uri.pathSegments.last;
-            return name.startsWith('auto_backup_') && name.endsWith('.json');
-          })
+          .whereType<Directory>()
+          .where((d) => d.uri.pathSegments
+              .where((s) => s.isNotEmpty)
+              .last
+              .startsWith('auto_backup_'))
           .toList()
         ..sort((a, b) => b.path.compareTo(a.path));
 
-      if (autoFiles.length > maxBackups) {
-        for (final oldFile in autoFiles.skip(maxBackups)) {
-          await oldFile.delete();
+      if (autoDirs.length > maxBackups) {
+        for (final oldDir in autoDirs.skip(maxBackups)) {
+          await oldDir.delete(recursive: true);
         }
       }
     } catch (_) {}
@@ -2075,12 +2204,17 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     final backupDir = Directory('$home/Documents/NanLeaf_Backups');
     List<File> foundFiles = [];
     if (await backupDir.exists()) {
-      foundFiles = backupDir
-          .listSync()
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.json'))
-          .toList()
-        ..sort((a, b) => b.path.compareTo(a.path));
+      for (final entity in backupDir.listSync()) {
+        if (entity is Directory) {
+          final innerJson = File('${entity.path}/backup.json');
+          if (await innerJson.exists()) {
+            foundFiles.add(innerJson);
+          }
+        } else if (entity is File && entity.path.endsWith('.json')) {
+          foundFiles.add(entity);
+        }
+      }
+      foundFiles.sort((a, b) => b.path.compareTo(a.path));
     }
 
     final customPathCtrl = TextEditingController();
@@ -2118,8 +2252,10 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                       style: TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w500,
+                        color: _atm.textMain,
                       ),
                     ),
+
                     const Spacer(),
                     IconButton(
                       icon: Icon(Icons.close_rounded,
@@ -2190,10 +2326,9 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  'Восстановить из файла бэкапа:',
+                  'Восстановить из резервной копии:',
                   style: TextStyle(fontSize: 13, color: _atm.textDim),
                 ),
-
                 const SizedBox(height: 8),
                 if (foundFiles.isNotEmpty)
                   Flexible(
@@ -2203,7 +2338,12 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                       separatorBuilder: (_, __) => const SizedBox(height: 6),
                       itemBuilder: (_, idx) {
                         final f = foundFiles[idx];
-                        final name = f.path.split('/').last;
+                        final isFolderBundle = f.path.endsWith('/backup.json');
+                        final name = isFolderBundle
+                            ? f.parent.uri.pathSegments
+                                .where((s) => s.isNotEmpty)
+                                .last
+                            : f.path.split('/').last;
                         return InkWell(
                           borderRadius: BorderRadius.circular(12),
                           onTap: () async {
@@ -2214,18 +2354,28 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 14, vertical: 10),
                             decoration: BoxDecoration(
-                              color: _atm.surfaceHigh,
+                              color: _atm.codeBg,
                               borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: _atm.hairline.withOpacity(0.10),
+                              ),
                             ),
                             child: Row(
                               children: [
-                                Icon(Icons.description_outlined,
-                                    size: 17, color: _atm.leafTint),
+                                Icon(
+                                    isFolderBundle
+                                        ? Icons.folder_zip_outlined
+                                        : Icons.description_outlined,
+                                    size: 17,
+                                    color: _atm.leafTint),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
                                     name,
-                                    style: TextStyle(fontSize: 13.5),
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: _atm.textMain,
+                                    ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -2234,6 +2384,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                               ],
                             ),
                           ),
+
                         );
                       },
                     ),
@@ -2242,7 +2393,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                   Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
                     child: Text(
-                      'В ~/Documents/NanLeaf_Backups пока нет файлов.',
+                      'В ~/Documents/NanLeaf_Backups пока нет копий.',
                       style: TextStyle(fontSize: 13, color: _atm.textDim),
                     ),
                   ),
@@ -2254,9 +2405,9 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                         controller: customPathCtrl,
                         style: TextStyle(fontSize: 13.5),
                         decoration: InputDecoration(
-                          hintText: 'Или вставьте путь к .json файлу...',
-                          hintStyle: TextStyle(
-                              color: _atm.textDim, fontSize: 13),
+                          hintText: 'Или вставьте путь к backup.json...',
+                          hintStyle:
+                              TextStyle(color: _atm.textDim, fontSize: 13),
                           filled: true,
                           fillColor: _atm.surfaceHigh,
                           contentPadding: const EdgeInsets.symmetric(
@@ -2275,7 +2426,10 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                         final p = customPathCtrl.text.trim();
                         if (p.isEmpty) return;
                         Navigator.pop(ctx);
-                        await _importBackupFromFile(File(p));
+                        final target = Directory(p).existsSync()
+                            ? File('$p/backup.json')
+                            : File(p);
+                        await _importBackupFromFile(target);
                       },
                       icon: Icon(Icons.file_upload_outlined,
                           color: _atm.leafTint),
@@ -2290,6 +2444,10 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     );
   }
 
+
+
+
+
   Future<void> _importBackupFromFile(File file) async {
     try {
       if (!await file.exists()) {
@@ -2302,9 +2460,31 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         return;
       }
 
+      final localImagesDir = await _ensureImagesDir();
+      final backupImagesDir = Directory('${file.parent.path}/images');
+      final restoredImagePaths = <String, String>{};
+      if (await backupImagesDir.exists()) {
+        for (final imgEntity in backupImagesDir.listSync().whereType<File>()) {
+          final imgName = imgEntity.uri.pathSegments.last;
+          final targetImgPath = '${localImagesDir.path}/$imgName';
+          if (!await File(targetImgPath).exists()) {
+            await imgEntity.copy(targetImgPath);
+          }
+          restoredImagePaths['images/$imgName'] = targetImgPath;
+        }
+      }
+
       final incomingNotes = (raw['notes'] as List)
           .whereType<Map<String, dynamic>>()
-          .map(LeafNote.fromJson)
+          .map((m) {
+            final copy = Map<String, dynamic>.from(m);
+            var body = (copy['body'] ?? '').toString();
+            restoredImagePaths.forEach((relPath, absPath) {
+              body = body.replaceAll('($relPath)', '($absPath)');
+            });
+            copy['body'] = body;
+            return LeafNote.fromJson(copy);
+          })
           .toList();
 
       int added = 0;
@@ -3317,6 +3497,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
 
   void _createNewNote() {
+    if (_activeNote != null) return;  
     final customCats = _categories.where((c) => c != 'Все').toList();
     final targetCat = _selectedCategory == 'Все'
         ? (customCats.isNotEmpty ? customCats.first : 'Без категории')
@@ -3407,7 +3588,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     });
     playSound('audio-volume-change');
     _saveData();
-    Future.microtask(() => _createAutoBackup(maxBackups: 30));
+    Future.microtask(() => _createAutoBackup(maxBackups: 15));
   }
 
   Future<void> _deleteNote(LeafNote note) async {
@@ -3622,7 +3803,204 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
   }
 
   void _insertCodeTemplate() {
-    _insertSmartSnippet('\n```dart\n// ваш код здесь\n```\n', cursorBackOffset: 5);
+    _insertSmartSnippet('\n```dart\n// ваш код здесь\n```\n',
+        cursorBackOffset: 5);
+  }
+
+  void _insertTableBlock() {
+    _insertMediaBlock(
+      '\n:::table\nКолонка 1 | Колонка 2 | Статус\nТекст | Описание | [ok] Готово\n:::\n',
+    );
+    setState(() {});
+  }
+
+
+
+  void _showLeafEmojiPicker(LeafNote note, Color accent) {
+    const quickEmojis = [
+      // 1. Природа и атмосфера
+      '🍃', '🌿', '🌱', '🍀', '🌲', '🌳', '🌴', '🌵',
+      '🌸', '🌺', '🌻', '🌷', '🍁', '🍂', '🌾', '🪴',
+      '❄️', '🌊', '💧', '🔥', '⚡', '☀️', '🌙', '⭐',
+      '✨', '🌟', '🌈', '☁️', '⛰️', '🌋', '🪐', '🌍',
+
+      // 2. Код, IT, разработка, железо и сети
+      '🧑‍💻', '💻', '🖥️', '⌨️', '🖱️', '📟', '🧮', '💾',
+      '💿', '📱', '🔌', '🔋', '📡', '🛰️', '🌐', '🔗',
+      '🔀', '🔁', '🐛', '🏗️', '🧱', '⚙️', '🛠️', '🔧',
+      '🔨', '🪛', '🔩', '🧲', '🧪', '🔬', '🧬', '🤖',
+      '👾', '🕹️', '🛡️', '🔒', '🔓', '🔑', '🗝️', '📶',
+
+      // 3. Офис, документы, аналитика и задачи
+      '📌', '📍', '📎', '🖇️', '📁', '📂', '🗂️', '📋',
+      '📄', '📃', '📑', '📊', '📈', '📉', '📅', '📆',
+      '⏰', '⏳', '⌛', '🔍', '🔎', '💡', '🧠', '🎯',
+      '✅', '☑️', '❌', '⚠️', '❗', '❓', '💬', '💭',
+
+      // 4. Учёба, фокус и акценты
+      '📚', '📖', '📓', '📔', '✏️', '🖊️', '🖋️', '📐',
+      '📏', '📦', '🏷️', '🔖', '🚀', '💎', '☕', '🍵',
+      '🦊', '🦉', '🐝', '🦋', '🐢', '🐋', '🩷', '🧡',
+
+      // 5. Бизнес, медиа, дизайн и порядок
+      '💰', '💳', '🧾', '🏦', '🏢', '🚚', '🗺️', '🧭',
+      '📢', '🔔', '🎨', '📷', '🎧', '🎬', '🧩', '♻️'
+    ];
+    final solidBg = Color.alphaBlend(
+      _atm.surfaceHigh,
+      _atm.bg.withAlpha(255),
+    );
+    showGeneralDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Значок листа',
+      barrierColor: Colors.black45,
+      transitionDuration: Duration.zero,
+      pageBuilder: (ctx, _, __) => FocusScope(
+        autofocus: true,
+        child: Shortcuts(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+          },
+          child: Actions(
+            actions: <Type, Action<Intent>>{
+              DismissIntent: CallbackAction<DismissIntent>(
+                onInvoke: (_) {
+                  Navigator.pop(ctx);
+                  return null;
+                },
+              ),
+            },
+
+            child: Center(
+              child: Material(
+                color: solidBg,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: BorderSide(
+                    color: accent.withOpacity(0.45),
+                    width: 1.4,
+                  ),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 360),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              'Значок листа (Tab / Enter)',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600,
+                                color: _atm.textMain,
+                              ),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              constraints: const BoxConstraints(),
+                              padding: EdgeInsets.zero,
+                              onPressed: () => Navigator.pop(ctx),
+                              icon: Icon(Icons.close_rounded,
+                                  size: 18, color: _atm.textDim),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          height: 220,
+                          child: FocusTraversalGroup(
+                            policy: OrderedTraversalPolicy(),
+                            child: GridView.builder(
+                              itemCount: quickEmojis.length,
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 7,
+                                mainAxisSpacing: 8,
+                                crossAxisSpacing: 8,
+                              ),
+                              itemBuilder: (_, idx) {
+                                final e = quickEmojis[idx];
+                                void selectEmoji() {
+                                  setState(() => note.emoji = e);
+                                  _saveData();
+                                  playSound('audio-volume-change');
+                                  Navigator.pop(ctx);
+                                }
+
+                                return FocusableActionDetector(
+                                  autofocus: idx == 0,
+                                  shortcuts: const <ShortcutActivator, Intent>{
+                                    SingleActivator(LogicalKeyboardKey.enter):
+                                        ActivateIntent(),
+                                    SingleActivator(
+                                            LogicalKeyboardKey.numpadEnter):
+                                        ActivateIntent(),
+                                    SingleActivator(LogicalKeyboardKey.space):
+                                        ActivateIntent(),
+                                  },
+                                  actions: <Type, Action<Intent>>{
+                                    ActivateIntent:
+                                        CallbackAction<ActivateIntent>(
+                                      onInvoke: (_) {
+                                        selectEmoji();
+                                        return null;
+                                      },
+                                    ),
+                                  },
+                                  child: Builder(
+                                    builder: (itemCtx) {
+                                      final hasFocus =
+                                          Focus.of(itemCtx).hasFocus;
+                                      return InkWell(
+                                        borderRadius: BorderRadius.circular(9),
+                                        onTap: selectEmoji,
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: hasFocus
+                                                ? accent.withOpacity(0.24)
+                                                : _atm.surfaceHigh,
+                                            borderRadius:
+                                                BorderRadius.circular(9),
+                                            border: Border.all(
+                                              color: hasFocus
+                                                  ? accent
+                                                  : accent.withOpacity(0.16),
+                                              width: hasFocus ? 1.8 : 0.8,
+                                            ),
+                                          ),
+                                          child: Center(
+                                            child: Text(
+                                              e,
+                                              style: TextStyle(
+                                                fontSize: 18.5,
+                                                color: _atm.textMain,
+                                                height: 1.15,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
 
@@ -3785,11 +4163,19 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                   decoration: BoxDecoration(
                                     color: _atm.surfaceHigh,
                                     borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: accent.withOpacity(0.16),
+                                      width: 0.8,
+                                    ),
                                   ),
                                   child: Center(
                                     child: Text(
                                       e,
-                                      style: const TextStyle(fontSize: 18.5),
+                                      style: TextStyle(
+                                        fontSize: 18.5,
+                                        color: _atm.textMain,
+                                        height: 1.15,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -3808,6 +4194,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       ),
     );
   }
+
 
 
 
@@ -3836,6 +4223,329 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     );
     if (_chunkCtrls.isNotEmpty) _syncChunksToBody();
   }
+
+
+  void _toggleHeading({required int level}) {
+    final prefix = level == 1 ? '# ' : '## ';
+    final text = _bodyCtrl.text;
+    final sel = _bodyCtrl.selection;
+
+    if (!sel.isValid || sel.isCollapsed) {
+      _insertLineSnippet(prefix);
+      return;
+    }
+
+    final start = sel.start < sel.end ? sel.start : sel.end;
+    final end = sel.start < sel.end ? sel.end : sel.start;
+
+    final lineStart = start == 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+    final nextNewline = text.indexOf('\n', end);
+    final lineEnd = nextNewline == -1 ? text.length : nextNewline;
+
+    final selectedBlock = text.substring(lineStart, lineEnd);
+    final lines = selectedBlock.split('\n');
+
+    final updatedLines = lines.map((line) {
+      if (line.trim().isEmpty) return line;
+      final trimmedLeft = line.trimLeft();
+      // Если уже стоит такой же заголовок — снимаем его
+      if (trimmedLeft.startsWith(prefix)) {
+        return trimmedLeft.substring(prefix.length);
+      }
+      // Очищаем другой заголовок (# / ## / ###) или маркер списка и ставим нужный
+      final cleaned = trimmedLeft
+          .replaceFirst(RegExp(r'^(?:#{1,6}\s+|[-*•]\s+|\d+\.\s+)'), '');
+      return '$prefix$cleaned';
+    }).toList();
+
+    final replacement = updatedLines.join('\n');
+    final newText = text.replaceRange(lineStart, lineEnd, replacement);
+
+    _bodyCtrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection(
+        baseOffset: lineStart,
+        extentOffset: lineStart + replacement.length,
+      ),
+    );
+  }
+
+
+
+
+
+  void _toggleInlineTag() {
+    final text = _bodyCtrl.text;
+    final sel = _bodyCtrl.selection;
+
+    if (!sel.isValid || sel.isCollapsed) {
+      _insertEmoji('#');
+      return;
+    }
+
+    final start = sel.start < sel.end ? sel.start : sel.end;
+    final end = sel.start < sel.end ? sel.end : sel.start;
+    final selected = text.substring(start, end).trim();
+
+    if (selected.isEmpty) {
+      _insertEmoji('#');
+      return;
+    }
+
+    // Если выделение уже начинается с # — убираем решётку
+    if (selected.startsWith('#') && selected.length > 1) {
+      final untagged = selected.substring(1);
+      _bodyCtrl.value = TextEditingValue(
+        text: text.replaceRange(start, end, untagged),
+        selection: TextSelection(
+          baseOffset: start,
+          extentOffset: start + untagged.length,
+        ),
+      );
+      return;
+    }
+
+    // Если # стоит прямо перед выделением — тоже убираем
+    if (start >= 1 && text[start - 1] == '#') {
+      _bodyCtrl.value = TextEditingValue(
+        text: text.replaceRange(start - 1, end, selected),
+        selection: TextSelection(
+          baseOffset: start - 1,
+          extentOffset: start - 1 + selected.length,
+        ),
+      );
+      return;
+    }
+
+    // Заменяем пробелы внутри на _ и ограничиваем длину тега до 32 символов
+    var normalized = selected.replaceAll(RegExp(r'\s+'), '_');
+    if (normalized.length > 32) {
+      normalized = normalized.substring(0, 32);
+    }
+
+    final needLeadingSpace = start > 0 &&
+        !RegExp(r'[\s(\[{"\x27]').hasMatch(text[start - 1]);
+    final prefix = needLeadingSpace ? ' #' : '#';
+    final tagged = '$prefix$normalized';
+
+    _bodyCtrl.value = TextEditingValue(
+      text: text.replaceRange(start, end, tagged),
+      selection: TextSelection(
+        baseOffset: start + prefix.length,
+        extentOffset: start + tagged.length,
+      ),
+    );
+  }
+
+
+
+
+
+  void _toggleCodeBlock() {
+    final text = _bodyCtrl.text;
+    final sel = _bodyCtrl.selection;
+
+    if (!sel.isValid || sel.isCollapsed) {
+      _insertCodeTemplate();
+      return;
+    }
+
+    final start = sel.start < sel.end ? sel.start : sel.end;
+    final end = sel.start < sel.end ? sel.end : sel.start;
+    final selected = text.substring(start, end);
+
+    if (selected.trim().isEmpty) {
+      _insertCodeTemplate();
+      return;
+    }
+
+    // Если выделение уже обёрнуто в ```...``` — снимаем обёртку
+    final trimmed = selected.trim();
+    if (trimmed.startsWith('```') && trimmed.endsWith('```') && trimmed.length > 6) {
+      final lines = trimmed.split('\n');
+      if (lines.length >= 2) {
+        final inner = lines.sublist(1, lines.length - 1).join('\n');
+        _bodyCtrl.value = TextEditingValue(
+          text: text.replaceRange(start, end, inner),
+          selection: TextSelection(
+            baseOffset: start,
+            extentOffset: start + inner.length,
+          ),
+        );
+        return;
+      }
+    }
+
+    final prefix = (start > 0 && text[start - 1] != '\n') ? '\n```dart\n' : '```dart\n';
+    final suffix = (end < text.length && text[end] != '\n') ? '\n```\n' : '\n```';
+    final wrapped = '$prefix$selected$suffix';
+
+    _bodyCtrl.value = TextEditingValue(
+      text: text.replaceRange(start, end, wrapped),
+      selection: TextSelection(
+        baseOffset: start + prefix.length,
+        extentOffset: start + prefix.length + selected.length,
+      ),
+    );
+  }
+
+
+
+
+  void _toggleCalloutBlock() {
+    final text = _bodyCtrl.text;
+    final sel = _bodyCtrl.selection;
+
+    if (!sel.isValid || sel.isCollapsed) {
+      _insertLineSnippet('=*  *=');
+      return;
+    }
+
+    final start = sel.start < sel.end ? sel.start : sel.end;
+    final end = sel.start < sel.end ? sel.end : sel.start;
+    final selected = text.substring(start, end).trim();
+
+    if (selected.isEmpty) {
+      _insertLineSnippet('=*  *=');
+      return;
+    }
+
+    // Если выделение уже обёрнуто в (=* ... *=) — снимаем обёртку
+    if (selected.startsWith('=*') &&
+        selected.endsWith('*=') &&
+        selected.length > 4) {
+      final unwrapped = selected.substring(2, selected.length - 2).trim();
+      _bodyCtrl.value = TextEditingValue(
+        text: text.replaceRange(start, end, unwrapped),
+        selection: TextSelection(
+          baseOffset: start,
+          extentOffset: start + unwrapped.length,
+        ),
+      );
+      return;
+    }
+
+    // Оборачиваем выделенный текст в =* ... *=
+    final wrapped = '=* $selected *=';
+    _bodyCtrl.value = TextEditingValue(
+      text: text.replaceRange(start, end, wrapped),
+      selection: TextSelection(
+        baseOffset: start + 3,
+        extentOffset: start + 3 + selected.length,
+      ),
+    );
+  }
+
+
+
+
+  void _toggleInlineMarker() {
+    final text = _bodyCtrl.text;
+    final sel = _bodyCtrl.selection;
+
+    if (!sel.isValid || sel.isCollapsed) {
+      _insertEmoji('**текст**');
+      return;
+    }
+
+    final start = sel.start < sel.end ? sel.start : sel.end;
+    final end = sel.start < sel.end ? sel.end : sel.start;
+    final selected = text.substring(start, end);
+
+    // Если выделение уже включает звёздочки (**текст**) — снимаем их
+    if (selected.startsWith('**') &&
+        selected.endsWith('**') &&
+        selected.length > 4) {
+      final unwrapped = selected.substring(2, selected.length - 2);
+      _bodyCtrl.value = TextEditingValue(
+        text: text.replaceRange(start, end, unwrapped),
+        selection: TextSelection(
+          baseOffset: start,
+          extentOffset: start + unwrapped.length,
+        ),
+      );
+      return;
+    }
+
+    // Если звёздочки стоят сразу снаружи выделенного текста — тоже снимаем их
+    if (start >= 2 &&
+        end + 2 <= text.length &&
+        text.substring(start - 2, start) == '**' &&
+        text.substring(end, end + 2) == '**') {
+      _bodyCtrl.value = TextEditingValue(
+        text: text.replaceRange(start - 2, end + 2, selected),
+        selection: TextSelection(
+          baseOffset: start - 2,
+          extentOffset: start - 2 + selected.length,
+        ),
+      );
+      return;
+    }
+
+    // Иначе оборачиваем выделенный текст в **...**
+    final wrapped = '**$selected**';
+    _bodyCtrl.value = TextEditingValue(
+      text: text.replaceRange(start, end, wrapped),
+      selection: TextSelection(
+        baseOffset: start + 2,
+        extentOffset: start + 2 + selected.length,
+      ),
+    );
+  }
+
+
+
+  void _toggleSelectedLinesList({required bool numbered}) {
+    final text = _bodyCtrl.text;
+    final sel = _bodyCtrl.selection;
+
+    if (!sel.isValid || sel.isCollapsed) {
+      if (numbered) {
+        _insertNumberedItem();
+      } else {
+        _insertLineSnippet('- ');
+      }
+      return;
+    }
+
+    final start = sel.start < sel.end ? sel.start : sel.end;
+    final end = sel.start < sel.end ? sel.end : sel.start;
+
+    final lineStart = start == 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+    final nextNewline = text.indexOf('\n', end);
+    final lineEnd = nextNewline == -1 ? text.length : nextNewline;
+
+    final selectedBlock = text.substring(lineStart, lineEnd);
+    final lines = selectedBlock.split('\n');
+
+    int counter = 1;
+    final updatedLines = lines.map((line) {
+      if (line.trim().isEmpty) return line;
+      final cleaned = line
+          .replaceFirst(RegExp(r'^\s*(?:[-*•]\s+|\d+\.\s+)'), '')
+          .trimLeft();
+      if (numbered) {
+        return '${counter++}. $cleaned';
+      } else {
+        return '- $cleaned';
+      }
+    }).toList();
+
+    final replacement = updatedLines.join('\n');
+    final newText = text.replaceRange(lineStart, lineEnd, replacement);
+
+    _bodyCtrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection(
+        baseOffset: lineStart,
+        extentOffset: lineStart + replacement.length,
+      ),
+    );
+
+  }
+
+
+
 
   void _insertNumberedItem() {
     final ctrl = (_chunkCtrls.isNotEmpty && _activeChunkIdx < _chunkCtrls.length)
@@ -4079,11 +4789,63 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
             };
                     
 
+            double distToSegment(Offset p, Offset a, Offset b) {
+              final ab = b - a;
+              final lenSq = ab.dx * ab.dx + ab.dy * ab.dy;
+              if (lenSq == 0) return (p - a).distance;
+              final t = (((p.dx - a.dx) * ab.dx + (p.dy - a.dy) * ab.dy) / lenSq)
+                  .clamp(0.0, 1.0);
+              final proj = Offset(a.dx + t * ab.dx, a.dy + t * ab.dy);
+              return (p - proj).distance;
+            }
+
+            bool hitStroke(SketchStroke s, Offset pos) {
+              const radius = 28.0;
+              if (s.containsPoint(pos)) return true;
+              if (s.points.isEmpty) return false;
+
+              if (s.tool == SketchTool.circle && s.points.length >= 2) {
+                final rect = Rect.fromPoints(s.points.first, s.points.last);
+                final center = rect.center;
+                final rx = rect.width / 2;
+                final ry = rect.height / 2;
+                if (rx > 1 && ry > 1) {
+                  final dx = (pos.dx - center.dx) / (rx + radius);
+                  final dy = (pos.dy - center.dy) / (ry + radius);
+                  if (dx * dx + dy * dy <= 1.0) return true;
+                }
+              }
+
+              if (s.tool == SketchTool.rect && s.points.length >= 2) {
+                final rect = Rect.fromPoints(s.points.first, s.points.last)
+                    .inflate(radius);
+                if (rect.contains(pos)) return true;
+              }
+
+              if (s.points.length == 1) {
+                return (s.points.first - pos).distance <= radius;
+              }
+
+              for (int i = 0; i < s.points.length - 1; i++) {
+                if (distToSegment(pos, s.points[i], s.points[i + 1]) <=
+                    radius + s.width / 2) {
+                  return true;
+                }
+              }
+              return false;
+            }
+
             void eraseAt(Offset pos) {
-              setBoardState(() {
-                strokes.removeWhere(
-                    (s) => s.points.any((pt) => (pt - pos).distance <= 16.0));
-              });
+              final before = strokes.length;
+              final remaining =
+                  strokes.where((s) => !hitStroke(s, pos)).toList();
+              if (remaining.length != before) {
+                setBoardState(() {
+                  strokes
+                    ..clear()
+                    ..addAll(remaining);
+                });
+              }
             }
 
             Future<void> addTextAt(Offset pos) async {
@@ -4142,6 +4904,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                 });
               }
             }
+
 
 
 
@@ -4429,12 +5192,16 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                               color: _atm.hairline.withOpacity(0.1),
                             ),
                           ),
-           
                           child: MouseRegion(
                             cursor: selectedTool == SketchTool.move
                                 ? SystemMouseCursors.grab
                                 : SystemMouseCursors.precise,
                             child: GestureDetector(
+                              onTapDown: (details) {
+                                if (selectedTool == SketchTool.eraser) {
+                                  eraseAt(details.localPosition);
+                                }
+                              },
                               onTapUp: (details) {
                                 if (selectedTool == SketchTool.text) {
                                   addTextAt(details.localPosition);
@@ -4537,6 +5304,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                         ),
                       ),
                     ),
+
                     const SizedBox(height: 14),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
@@ -5690,9 +6458,10 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
   Widget _buildBlockEditor(Color accent) {
     final fullText = _bodyCtrl.text;
     final regex = RegExp(
-      r':::sketch\s*\n([\s\S]*?)\n:::|!\[([^\]]*)\]\(([^)]+)\)',
+      r':::sketch\s*\n([\s\S]*?)\n:::|:::table\s*\n([\s\S]*?)\n:::|!\[([^\]]*)\]\(([^)]+)\)',
       multiLine: true,
     );
+
     final matches = regex.allMatches(fullText).toList();
 
     if (matches.isEmpty) {
@@ -5703,6 +6472,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         maxLines: null,
         expands: true,
         textAlignVertical: TextAlignVertical.top,
+        onChanged: (_) => setState(() {}),
         style: TextStyle(
           fontSize: 15.5,
           height: 1.55,
@@ -5787,9 +6557,9 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         final mStart = m.start;
         final mEnd = m.end;
 
-        if (m.group(3) != null) {
-          final imgAlt = (m.group(2) ?? '').trim();
-          final imgPath = (m.group(3) ?? '').trim();
+        if (m.group(4) != null) {
+          final imgAlt = (m.group(3) ?? '').trim();
+          final imgPath = (m.group(4) ?? '').trim();
           final imgFile = File(imgPath);
           final isSvg = imgPath.toLowerCase().endsWith('.svg');
 
@@ -5856,7 +6626,61 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
               ),
             ),
           );
-   
+        } else if (m.group(2) != null) {
+          final rawTable = m.group(2) ?? '';
+          final rows = rawTable
+              .split('\n')
+              .where((line) => line.trim().isNotEmpty)
+              .map((line) => line.split('|').map((c) => c.trim()).toList())
+              .toList();
+          if (rows.isEmpty) {
+            rows.add(['Заголовок 1', 'Заголовок 2']);
+            rows.add(['', '']);
+          }
+          final colCount = rows.fold<int>(
+              1, (maxC, r) => r.length > maxC ? r.length : maxC);
+          for (final r in rows) {
+            while (r.length < colCount) {
+              r.add('');
+            }
+          }
+
+          void updateTableBlock(List<List<String>> updatedRows) {
+            final serialized = updatedRows
+                .map((r) =>
+                    r.map((c) => c.replaceAll('|', '/').trim()).join(' | '))
+                .join('\n');
+            final replacement = ':::table\n$serialized\n:::';
+            final full = StringBuffer();
+            for (int k = 0; k < _chunkCtrls.length; k++) {
+              full.write(_chunkCtrls[k].text);
+              if (k < mediaMatches.length) {
+                full.write(k == i ? replacement : mediaMatches[k].group(0));
+              }
+            }
+            setState(() {
+              _bodyCtrl.text = full.toString();
+            });
+          }
+
+          children.add(
+            _buildInlineTableEditor(
+              key: ValueKey('table_editor_${i}_${rows.length}_$colCount'),
+              rows: rows,
+              colCount: colCount,
+              accent: accent,
+              onChanged: updateTableBlock,
+              onDeleteTable: () {
+                syncChunksToBody();
+                setState(() {
+                  _bodyCtrl.text = _bodyCtrl.text
+                      .replaceRange(mStart, mEnd, '')
+                      .replaceAll('\n\n\n', '\n\n');
+                });
+              },
+            ),
+          );
+
 
         } else {
           final sketch = SketchData.decode(m.group(1) ?? '');
@@ -5967,6 +6791,314 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       ),
     );
   }
+  
+  
+    Widget _buildInlineTableEditor({
+    required Key key,
+    required List<List<String>> rows,
+    required int colCount,
+    required Color accent,
+    required void Function(List<List<String>> updatedRows) onChanged,
+    required VoidCallback onDeleteTable,
+  }) {
+    String extractStatus(String cell) {
+      if (cell.startsWith('[ok]')) return '[ok]';
+      if (cell.startsWith('[no]')) return '[no]';
+      if (cell.startsWith('[warn]')) return '[warn]';
+      return '';
+    }
+
+    String extractText(String cell) {
+      final st = extractStatus(cell);
+      if (st.isEmpty) return cell;
+      return cell.substring(st.length).trimLeft();
+    }
+
+    String nextStatus(String current) {
+      switch (current) {
+        case '':
+          return '[ok]';
+        case '[ok]':
+          return '[no]';
+        case '[no]':
+          return '[warn]';
+        default:
+          return '';
+      }
+    }
+
+    Widget statusIcon(String st) {
+      switch (st) {
+        case '[ok]':
+          return const Icon(Icons.check_circle_rounded,
+              size: 16, color: Color(0xFF4CAF7D));
+        case '[no]':
+          return const Icon(Icons.cancel_rounded,
+              size: 16, color: Color(0xFFE06C75));
+        case '[warn]':
+          return const Icon(Icons.warning_amber_rounded,
+              size: 16, color: Color(0xFFE5C07B));
+        default:
+          return Icon(Icons.radio_button_unchecked_rounded,
+              size: 15, color: _atm.textDim.withOpacity(0.45));
+      }
+    }
+
+    return Container(
+      key: key,
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      decoration: BoxDecoration(
+        color: _atm.codeBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accent.withOpacity(0.32)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.table_chart_outlined, size: 15, color: accent),
+              const SizedBox(width: 6),
+              Text(
+                'ТАБЛИЦА (${rows.length}×$colCount/5)',
+                style: TextStyle(
+                  fontSize: 11,
+                  letterSpacing: 1.0,
+                  fontWeight: FontWeight.w600,
+                  color: accent,
+                ),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: _atm.textMain,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () {
+                  final copy = rows.map((r) => List<String>.from(r)).toList();
+                  copy.add(List.filled(colCount, ''));
+                  onChanged(copy);
+                },
+                icon: const Icon(Icons.add_rounded, size: 15),
+                label: const Text('Строка', style: TextStyle(fontSize: 12)),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor:
+                      colCount < 5 ? _atm.textMain : _atm.textDim.withOpacity(0.4),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: colCount >= 5
+                    ? null
+                    : () {
+                        final copy =
+                            rows.map((r) => List<String>.from(r)).toList();
+                        for (int r = 0; r < copy.length; r++) {
+                          copy[r].add(r == 0 ? 'Столбец ${colCount + 1}' : '');
+                        }
+                        onChanged(copy);
+                      },
+                icon: const Icon(Icons.view_column_outlined, size: 15),
+                label: Text(
+                  colCount >= 5 ? 'Макс. 5' : 'Столбец',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Удалить таблицу',
+                constraints: const BoxConstraints(),
+                padding: const EdgeInsets.all(6),
+                icon: Icon(Icons.delete_outline_rounded,
+                    size: 17, color: _atm.textDim),
+                onPressed: onDeleteTable,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Table(
+              border: TableBorder.all(
+                color: _atm.hairline.withOpacity(0.14),
+                width: 1,
+              ),
+              columnWidths: {
+                for (int c = 0; c < colCount; c++) c: const FlexColumnWidth(),
+                colCount: const FixedColumnWidth(30),
+              },
+              children: [
+                for (int r = 0; r < rows.length; r++)
+                  TableRow(
+                    decoration: BoxDecoration(
+                      color: r == 0
+                          ? accent.withOpacity(0.10)
+                          : (r.isEven
+                              ? _atm.surface.withOpacity(0.45)
+                              : Colors.transparent),
+                    ),
+                    children: [
+                      for (int c = 0; c < colCount; c++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          child: Row(
+                            children: [
+                              Tooltip(
+                                message: 'Статус: ✅ / ❌ / ⚠️',
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () {
+                                    final copy = rows
+                                        .map((row) => List<String>.from(row))
+                                        .toList();
+                                    final curSt = extractStatus(copy[r][c]);
+                                    final curTxt = extractText(copy[r][c]);
+                                    final nxt = nextStatus(curSt);
+                                    copy[r][c] = nxt.isEmpty
+                                        ? curTxt
+                                        : (curTxt.isEmpty
+                                            ? nxt
+                                            : '$nxt $curTxt');
+                                    onChanged(copy);
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(4),
+                                    child: statusIcon(extractStatus(rows[r][c])),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: TextFormField(
+                                  initialValue: extractText(rows[r][c]),
+                                  maxLines: null,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: r == 0
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: _atm.textMain,
+                                  ),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    hintText: r == 0 ? 'Заголовок...' : 'Текст...',
+                                    hintStyle: TextStyle(
+                                      fontSize: 12.5,
+                                      color: _atm.textDim.withOpacity(0.55),
+                                    ),
+                                    border: InputBorder.none,
+                                    contentPadding:
+                                        const EdgeInsets.symmetric(vertical: 6),
+                                  ),
+                                  onChanged: (val) {
+                                    final curSt = extractStatus(rows[r][c]);
+                                    final cleanVal = val.replaceAll('|', '/');
+                                    rows[r][c] = curSt.isEmpty
+                                        ? cleanVal
+                                        : (cleanVal.isEmpty
+                                            ? curSt
+                                            : '$curSt $cleanVal');
+                                    final serialized = rows
+                                        .map((row) => row
+                                            .map((cell) => cell.trim())
+                                            .join(' | '))
+                                        .join('\n');
+                                    final replacement =
+                                        ':::table\n$serialized\n:::';
+                                    final full = StringBuffer();
+                                    final allM = RegExp(
+                                      r':::sketch\s*\n([\s\S]*?)\n:::|:::table\s*\n([\s\S]*?)\n:::|!\[([^\]]*)\]\(([^)]+)\)',
+                                      multiLine: true,
+                                    ).allMatches(_bodyCtrl.text).toList();
+                                    final sb = StringBuffer();
+                                    for (int k = 0;
+                                        k < _chunkCtrls.length;
+                                        k++) {
+                                      sb.write(_chunkCtrls[k].text);
+                                      if (k < allM.length) {
+                                        final grp = allM[k].group(0)!;
+                                        sb.write(grp.startsWith(':::table')
+                                            ? replacement
+                                            : grp);
+                                      }
+                                    }
+                                    _bodyCtrl.text = sb.toString();
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      Center(
+                        child: rows.length <= 1
+                            ? const SizedBox.shrink()
+                            : InkWell(
+                                borderRadius: BorderRadius.circular(6),
+                                onTap: () {
+                                  final copy = rows
+                                      .map((row) => List<String>.from(row))
+                                      .toList();
+                                  copy.removeAt(r);
+                                  onChanged(copy);
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: Icon(Icons.close_rounded,
+                                      size: 14, color: _atm.textDim),
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          if (colCount > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  for (int c = 0; c < colCount; c++)
+                    Expanded(
+                      child: Center(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () {
+                            final copy = rows
+                                .map((row) => List<String>.from(row))
+                                .toList();
+                            for (final row in copy) {
+                              if (c < row.length) row.removeAt(c);
+                            }
+                            onChanged(copy);
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            child: Text(
+                              '× стлб ${c + 1}',
+                              style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: _atm.textDim.withOpacity(0.75)),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(width: 30),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  
+  
+  
+  
+  
 
   Widget _buildLeafReaderAndEditor() {
     final note = _activeNote!;
@@ -6115,106 +7247,11 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
               ],
               const SizedBox(width: 4),
               Tooltip(
-                message: 'Выбрать значок для листа',
+                message: 'Выбрать значок для листа (Alt+M)',
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,
                   child: GestureDetector(
-                    onTap: () {
-                      final solidBg = Color.alphaBlend(
-                        _atm.surfaceHigh,
-                        _atm.bg.withAlpha(255),
-                      );
-                      showGeneralDialog(
-                        context: context,
-                        barrierDismissible: true,
-                        barrierLabel: 'Значок листа',
-                        barrierColor: Colors.black45,
-                        transitionDuration: Duration.zero,
-                        pageBuilder: (ctx, _, __) => Center(
-                          child: Material(
-                            color: solidBg,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
-                              side: BorderSide(
-                                color: accent.withOpacity(0.45),
-                                width: 1.4,
-                              ),
-                            ),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 360),
-                              child: Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Text(
-                                          'Значок листа',
-                                          style: TextStyle(
-                                            fontSize: 14.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: _atm.textMain,
-                                          ),
-                                        ),
-                                        const Spacer(),
-                                        GestureDetector(
-                                          onTap: () => Navigator.pop(ctx),
-                                          child: Icon(Icons.close_rounded,
-                                              size: 18, color: _atm.textDim),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 12),
-                                    SizedBox(
-                                      height: 220,
-                                      child: GridView.builder(
-                                        itemCount: quickEmojis.length,
-                                        cacheExtent: 800,
-                                        addAutomaticKeepAlives: true,
-                                        addRepaintBoundaries: true,
-                                        gridDelegate:
-                                            const SliverGridDelegateWithFixedCrossAxisCount(
-                                          crossAxisCount: 7,
-                                          mainAxisSpacing: 8,
-                                          crossAxisSpacing: 8,
-                                        ),
-                                        itemBuilder: (_, idx) {
-                                          final e = quickEmojis[idx];
-                                          return GestureDetector(
-                                            behavior: HitTestBehavior.opaque,
-                                            onTap: () {
-                                              setState(() => note.emoji = e);
-                                              _saveData();
-                                              Navigator.pop(ctx);
-                                            },
-                                            child: DecoratedBox(
-                                              decoration: BoxDecoration(
-                                                color: _atm.surfaceHigh,
-                                                borderRadius:
-                                                    BorderRadius.circular(9),
-                                              ),
-                                              child: Center(
-                                                child: Text(
-                                                  e,
-                                                  style: const TextStyle(
-                                                      fontSize: 18.5),
-                                                ),
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-
+                    onTap: () => _showLeafEmojiPicker(note, accent),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 6),
@@ -6222,8 +7259,13 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                         color: _atm.surfaceHigh,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child:
-                          Text(note.emoji, style: const TextStyle(fontSize: 18)),
+                      child: Text(
+                        note.emoji,
+                        style: TextStyle(
+                          fontSize: 18,
+                          color: _atm.textMain,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -6571,22 +7613,65 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                   );
                 }
 
-                final altShortcuts = <({String key, String label})>[
-                  (key: '1', label: 'Заголовок H1'),
-                  (key: '2', label: 'Подзаголовок H2'),
-                  (key: '3', label: 'Список'),
-                  (key: '4', label: 'Нумерация'),
-                  (key: '5', label: 'Линия'),
-                  (key: '6', label: 'Маркер'),
-                  (key: '7', label: 'Вынос'),
-                  (key: 'Q', label: 'Тег'),
-                  (key: 'W', label: 'Ссылка'),
-                  (key: 'E', label: 'Код'),
-                  (key: 'R', label: 'Картинка'),
-                  (key: 'T', label: 'Видео'),
-                  (key: 'Y', label: 'Скетч'),
-                  (key: 'U', label: 'Смайл'),
+                final altShortcuts =
+                    <({String key, String label, VoidCallback action})>[
+                  (
+                    key: '1',
+                    label: 'Заголовок H1',
+                    action: () => _toggleHeading(level: 1),
+                  ),
+                  (
+                    key: '2',
+                    label: 'Подзаголовок H2',
+                    action: () => _toggleHeading(level: 2),
+                  ),
+                  
+                  (
+                    key: '3',
+                    label: 'Список',
+                    action: () => _toggleSelectedLinesList(numbered: false)
+                  ),
+                  (
+                    key: '4',
+                    label: 'Нумерация',
+                    action: () => _toggleSelectedLinesList(numbered: true)
+                  ),
+
+                  (
+                    key: '5',
+                    label: 'Линия',
+                    action: () => _insertLineSnippet('\n---\n')
+                  ),
+                  (
+                    key: '6',
+                    label: 'Маркер',
+                    action: _toggleInlineMarker,
+                  ),
+                  (
+                    key: '7',
+                    label: 'Блок',
+                    action: _toggleCalloutBlock,
+                  ),
+                  
+                  (key: 'Q', label: 'Тег', action: _toggleInlineTag),
+                  (key: 'W', label: 'Ссылка', action: _insertLinkTemplate),
+                  (key: 'E', label: 'Код', action: _toggleCodeBlock),
+                  (key: 'R', label: 'Картинка', action: _pickAndInsertImage),
+                  (key: 'T', label: 'Видео', action: _pickAndInsertVideo),
+                  (
+                    key: 'Y',
+                    label: 'Скетч',
+                    action: () => _openSketchBoardDialog()
+                  ),
+                  (
+                    key: 'U',
+                    label: 'Смайл',
+                    action: () => _showEditorEmojiPicker(accent)
+                  ),
+                  (key: 'G', label: 'Таблица', action: _insertTableBlock),
                 ];
+
+
 
                 return Column(
                   mainAxisSize: MainAxisSize.min,
@@ -6604,51 +7689,60 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                             width: 1,
                           ),
                         ),
-                        child: Wrap(
+                         child: Wrap(
                           spacing: 8,
                           runSpacing: 7,
                           children: altShortcuts.map((item) {
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 3.5),
-                              decoration: BoxDecoration(
-                                color: accent.withOpacity(0.10),
-                                borderRadius: BorderRadius.circular(7),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 5, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: accent,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      item.key,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                        color: _atm.bg,
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(7),
+                              onTap: () {
+                                setState(
+                                    () => _isAltToolbarHintVisible = false);
+                                item.action();
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 3.5),
+                                decoration: BoxDecoration(
+                                  color: accent.withOpacity(0.10),
+                                  borderRadius: BorderRadius.circular(7),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 5, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: accent,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        item.key,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: _atm.bg,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    item.label,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w500,
-                                      color: _atm.textMain,
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      item.label,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: _atm.textMain,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             );
                           }).toList(),
                         ),
                       ),
+
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 5),
@@ -6667,29 +7761,30 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                               shortLabel: 'H1',
                               text: 'H1',
                               weight: FontWeight.w700,
-                              onTap: () => _insertLineSnippet('# '),
+                              onTap: () => _toggleHeading(level: 1),
                             ),
                             bigBadgeBtn(
                               tip: 'Подзаголовок (H2)',
                               keyHint: '2',
                               shortLabel: 'H2',
                               text: 'H2',
-                              onTap: () => _insertLineSnippet('## '),
+                              onTap: () => _toggleHeading(level: 2),
                             ),
                             iconOnlyBtn(
                               tip: 'Маркированный список',
                               keyHint: '3',
                               shortLabel: 'Список',
                               icon: Icons.format_list_bulleted_rounded,
-                              onTap: () => _insertLineSnippet('- '),
+                              onTap: () => _toggleSelectedLinesList(numbered: false),
                             ),
                             iconOnlyBtn(
                               tip: 'Нумерованный список',
                               keyHint: '4',
                               shortLabel: 'Нумер.',
                               icon: Icons.format_list_numbered_rounded,
-                              onTap: _insertNumberedItem,
+                              onTap: () => _toggleSelectedLinesList(numbered: true),
                             ),
+
                             iconOnlyBtn(
                               tip: 'Разделительная линия',
                               keyHint: '5',
@@ -6705,14 +7800,15 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                               keyHint: '6',
                               shortLabel: 'Маркер',
                               icon: Icons.border_color_outlined,
-                              onTap: () => _insertEmoji('**текст**'),
+                              onTap: _toggleInlineMarker,
                             ),
+
                             iconOnlyBtn(
-                              tip: 'Акцентный вынос (=* текст *=)',
+                              tip: 'Акцентный блок (=* текст *=)',
                               keyHint: '7',
-                              shortLabel: 'Вынос',
+                              shortLabel: 'Блок',
                               icon: Icons.auto_awesome_outlined,
-                              onTap: () => _insertLineSnippet('=*  *='),
+                              onTap: _toggleCalloutBlock,
                             ),
                             bigBadgeBtn(
                               tip: 'Добавить #тег',
@@ -6720,7 +7816,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                               shortLabel: 'Тег',
                               text: '#',
                               weight: FontWeight.w700,
-                              onTap: () => _insertEmoji('#'),
+                              onTap: _toggleInlineTag,
                             ),
                             divider(),
 
@@ -6732,12 +7828,13 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                               icon: Icons.link_rounded,
                               onTap: _insertLinkTemplate,
                             ),
+                            
                             iconOnlyBtn(
                               tip: 'Блок кода',
                               keyHint: 'E',
                               shortLabel: 'Код',
                               icon: Icons.code_rounded,
-                              onTap: _insertCodeTemplate,
+                              onTap: _toggleCodeBlock,
                             ),
                             divider(),
 
@@ -6770,6 +7867,13 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                               icon: Icons.emoji_emotions_outlined,
                               onTap: () => _showEditorEmojiPicker(accent),
                             ),
+                            iconOnlyBtn(
+                              tip: 'Вставить таблицу (до 5 столбцов)',
+                              keyHint: 'G',
+                              shortLabel: 'Таблица',
+                              icon: Icons.table_chart_outlined,
+                              onTap: _insertTableBlock,
+                            ),
                           ],
                         ),
                       ),
@@ -6778,6 +7882,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                 );
               },
             ),
+
 
 
 
@@ -6890,7 +7995,8 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 10, 12, 6),
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 10, 12, 6),
                                 child: Row(
                                   children: [
                                     Icon(Icons.draw_rounded,
@@ -6935,38 +8041,204 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                   ],
                                 ),
                               ),
-           
-
-                            ClipRRect(
-                              borderRadius: const BorderRadius.vertical(
-                                  bottom: Radius.circular(18)),
-                              child: ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(maxHeight: 310),
-                                child: AspectRatio(
-                                  aspectRatio: 840 / 540,
-                                  child: FittedBox(
-                                    fit: BoxFit.contain,
-                                    alignment: Alignment.center,
-                                    child: SizedBox(
-                                      width: 840,
-                                      height: 440,
-                                      child: CustomPaint(
-                                        painter: SketchBoardPainter(
-                                          strokes: sketch.strokes,
-                                          atm: _atm,
-                                          showGrid: true,
+                              ClipRRect(
+                                borderRadius: const BorderRadius.vertical(
+                                    bottom: Radius.circular(18)),
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxHeight: 310),
+                                  child: AspectRatio(
+                                    aspectRatio: 840 / 540,
+                                    child: FittedBox(
+                                      fit: BoxFit.contain,
+                                      alignment: Alignment.center,
+                                      child: SizedBox(
+                                        width: 840,
+                                        height: 440,
+                                        child: CustomPaint(
+                                          painter: SketchBoardPainter(
+                                            strokes: sketch.strokes,
+                                            atm: _atm,
+                                            showGrid: true,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
+                            ],
+                          ),
+                        );
+                      }
+                      if (seg.isTable) {
+                        final rows = seg.content
+                            .split('\n')
+                            .where((l) => l.trim().isNotEmpty)
+                            .map((l) =>
+                                l.split('|').map((c) => c.trim()).toList())
+                            .toList();
+                        if (rows.isEmpty) return const SizedBox.shrink();
+                        final colCount = rows.fold<int>(
+                            1, (maxC, r) => r.length > maxC ? r.length : maxC);
+                        for (final r in rows) {
+                          while (r.length < colCount) {
+                            r.add('');
+                          }
+                        }
+
+                        void cycleStatusInReadMode(int rIdx, int cIdx) {
+                          final note = _activeNote;
+                          if (note == null) return;
+                          final updatedRows = rows
+                              .map((row) => List<String>.from(row))
+                              .toList();
+                          final cell = updatedRows[rIdx][cIdx];
+
+                          String curSt = '';
+                          String curTxt = cell;
+                          if (cell.startsWith('[ok]')) {
+                            curSt = '[ok]';
+                            curTxt = cell.substring(4).trimLeft();
+                          } else if (cell.startsWith('[no]')) {
+                            curSt = '[no]';
+                            curTxt = cell.substring(4).trimLeft();
+                          } else if (cell.startsWith('[warn]')) {
+                            curSt = '[warn]';
+                            curTxt = cell.substring(6).trimLeft();
+                          }
+
+                          if (curSt.isEmpty) return;
+
+                          final nextSt = curSt == '[ok]'
+                              ? '[no]'
+                              : (curSt == '[no]' ? '[warn]' : '[ok]');
+
+                          updatedRows[rIdx][cIdx] =
+                              curTxt.isEmpty ? nextSt : '$nextSt $curTxt';
+
+                          final serialized = updatedRows
+                              .map((row) => row.join(' | '))
+                              .join('\n');
+                          final replacement = ':::table\n$serialized\n:::';
+
+                          setState(() {
+                            note.body = note.body.replaceRange(
+                                seg.startOffset, seg.endOffset, replacement);
+                            note.updatedAt =
+                                DateTime.now().millisecondsSinceEpoch;
+                            _bodyCtrl.text = note.body;
+                          });
+                          _saveData();
+                          playSound('audio-volume-change');
+                        }
+
+                        Widget buildReadCell(
+                            String rawCell, int rIdx, int cIdx) {
+                          final isHeader = rIdx == 0;
+                          Widget? badge;
+                          String text = rawCell;
+                          if (rawCell.startsWith('[ok]')) {
+                            badge = const Icon(Icons.check_circle_rounded,
+                                size: 20, color: Color(0xFF4CAF7D));
+                            text = rawCell.substring(4).trimLeft();
+                          } else if (rawCell.startsWith('[no]')) {
+                            badge = const Icon(Icons.cancel_rounded,
+                                size: 20, color: Color(0xFFE06C75));
+                            text = rawCell.substring(4).trimLeft();
+                          } else if (rawCell.startsWith('[warn]')) {
+                            badge = const Icon(Icons.warning_amber_rounded,
+                                size: 20, color: Color(0xFFE5C07B));
+                            text = rawCell.substring(6).trimLeft();
+                          }
+
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                if (badge != null) ...[
+                                  Tooltip(
+                                    message: 'Переключить статус',
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () =>
+                                          cycleStatusInReadMode(rIdx, cIdx),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(2),
+                                        child: badge,
+                                      ),
+                                    ),
+                                  ),
+                                  if (text.isNotEmpty) const SizedBox(width: 8),
+                                ],
+                                if (text.isNotEmpty)
+                                  Expanded(
+                                    child: SelectableText(
+                                      text,
+                                      style: TextStyle(
+                                        fontSize: 14.5,
+                                        height: 1.4,
+                                        fontWeight: isHeader
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                        color: isHeader
+                                            ? accent
+                                            : _atm.textMain,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
-                          ],
-                        ),
-                      );
-                    }
+                          );
+                        }
+
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          decoration: BoxDecoration(
+                            color: _atm.codeBg,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: accent.withOpacity(0.24),
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: Table(
+                              border: TableBorder.symmetric(
+                                inside: BorderSide(
+                                  color: _atm.hairline.withOpacity(0.12),
+                                  width: 1,
+                                ),
+                              ),
+                              defaultVerticalAlignment:
+                                  TableCellVerticalAlignment.middle,
+                              children: [
+                                for (int r = 0; r < rows.length; r++)
+                                  TableRow(
+                                    decoration: BoxDecoration(
+                                      color: r == 0
+                                          ? accent.withOpacity(0.11)
+                                          : (r.isEven
+                                              ? _atm.surface.withOpacity(0.42)
+                                              : Colors.transparent),
+                                    ),
+                                    children: [
+                                      for (int c = 0; c < colCount; c++)
+                                        buildReadCell(rows[r][c], r, c),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+
+
+
+
+
                     if (!seg.isCode) {
                       final lines = seg.content.split('\n');
                       return Padding(
@@ -6986,7 +8258,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                             }
                             final trimmed = line.trim();
 
-                             // Воздушный вынос с крупной искоркой справа (=* текст *=)
+                             // Воздушный блок с крупной искоркой справа (=* текст *=)
                             if (trimmed.startsWith('=*') &&
                                 trimmed.endsWith('*=') &&
                                 trimmed.length > 4) {
@@ -7437,139 +8709,154 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
     showDialog(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: _atm.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: BorderSide(color: _atm.leafTint.withOpacity(0.32)),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: Padding(
-            padding: const EdgeInsets.all(26),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Stack(
-                  alignment: Alignment.centerLeft,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(18),
-                      child: SvgPicture.string(
-                        svgBanner,
-                        width: double.infinity,
-                        height: 84,
-                        fit: BoxFit.cover,
+      builder: (ctx) {
+        final maxDialogH = MediaQuery.of(ctx).size.height * 0.85;
+        return Dialog(
+          backgroundColor: _atm.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: BorderSide(color: _atm.leafTint.withOpacity(0.32)),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 760,
+              maxHeight: maxDialogH,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: SvgPicture.string(
+                          svgBanner,
+                          width: double.infinity,
+                          height: 80,
+                          fit: BoxFit.cover,
+                        ),
                       ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 88, right: 16),
-                      child: Column(
+                      Padding(
+                        padding: const EdgeInsets.only(left: 88, right: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Шпаргалка NanLeaf',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w600,
+                                color: _atm.textMain,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Горячие клавиши для удобства!)',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                color: _atm.textDim,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Шпаргалка NanLeaf',
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w600,
-                              color: _atm.textMain,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'НАВИГАЦИЯ И ПОИСК',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    letterSpacing: 1.0,
+                                    fontWeight: FontWeight.w600,
+                                    color: _atm.textDim,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                keyRow('Ctrl + N', 'Создать новый лист'),
+                                keyRow('Alt + K', 'Новая категория'),
+                                keyRow('Ctrl + F / Tab', 'Глобальный поиск'),
+                                keyRow('Tab / Enter', 'Выбор и открытие листа'),
+                                keyRow('Пробел', 'Листать закреплённые листы'),
+                                keyRow('Backspace / Esc', 'Вернуться на главную'),
+                                keyRow('Alt + O', 'Оглавление листа'),
+                                keyRow('Alt + ← / →', 'Соседний лист'),
+                                keyRow('Ctrl + / − / Колесо', 'Масштаб блоков / текста'),
+                                keyRow('Ctrl + Del', 'Удалить лист'),
+                                keyRow('Ctrl + Q / H', 'В трей / эта шпаргалка'),
+                                keyRow('Esc', 'Назад / закрыть окно'),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            'Горячие клавиши для удобства!) ',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: _atm.textDim,
+                          const SizedBox(width: 28),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'РЕДАКТОР И ОКНО',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    letterSpacing: 1.0,
+                                    fontWeight: FontWeight.w600,
+                                    color: _atm.textDim,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                keyRow('Alt + N', 'Редактировать / Готово'),
+                                keyRow('Alt (удержать)', 'Панель редактора'),
+                                keyRow('Alt + /', 'Вставить #тег в поле ввода'),
+                                keyRow('Alt + M', 'Выбрать значок листа'),
+                                keyRow('Alt + ↑ / ↓', 'Сменить категорию (главная / лист)'),
+                                keyRow('Alt + Del', 'Удалить выбранную категорию'),
+                                keyRow('Alt + Z', 'Zen-чтение (фокус)'),
+                                keyRow('-  или  1.', 'Маркированный / нумер. список'),
+                                keyRow('#  или  ##', 'Заголовок / подзаголовок'),
+                                keyRow('**текст**  /  =* *=', 'Маркер / акцентный блок'),
+                                keyRow('1–8 / Ctrl+Z', 'Инструменты скетча'),
+                                
+                              ],
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'НАВИГАЦИЯ И ПОИСК',
-                            style: TextStyle(
-                              fontSize: 12,
-                              letterSpacing: 1.0,
-                              fontWeight: FontWeight.w600,
-                              color: _atm.textDim,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          keyRow('Ctrl + N', 'Создать новый лист'),
-                          keyRow('Alt + K', 'Новая категория'),
-                          keyRow('Ctrl + F / Tab', 'Глобальный поиск'),
-                          keyRow('Tab / Enter', 'Выбор и открытие листа'),
-                          keyRow('Пробел', 'Листать закреплённые листы'),
-                          keyRow('Backspace / Esc', 'Вернуться на главную'),
-                          keyRow('Alt + O', 'Оглавление листа'),
-                          keyRow('Alt + ← / →', 'Соседний лист'),
-                          keyRow('Ctrl + / − / Колесо', 'Масштаб блоков / текста'),
-                          keyRow('? /', 'Вставить # в поле ввода'),
-                          keyRow('Ctrl + Del', 'Удалить лист'),
-                        ],
-                      ),
-                    ),
-
-
-                    const SizedBox(width: 28),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'РЕДАКТОР И ОКНО',
-                            style: TextStyle(
-                              fontSize: 12,
-                              letterSpacing: 1.0,
-                              fontWeight: FontWeight.w600,
-                              color: _atm.textDim,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          keyRow('Alt + R', 'Редактировать / Готово'),
-                          keyRow('Alt + Z', 'Zen-чтение (фокус)'),
-                          keyRow('-  или  1.', 'Маркированный / нумер. список'),
-                          keyRow('#  или  ##', 'Заголовок / подзаголовок'),
-                          keyRow('1–8 / Ctrl+Z', 'Инструменты скетча'),
-                          keyRow('Ctrl + Q / H', 'В трей / эта шпаргалка'),
-                          keyRow('Esc', 'Назад / закрыть окно'),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: Text(
-                      'Понятно (Esc)',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        color: _atm.leafTint,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 14),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(
+                        'Понятно (Esc)',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          color: _atm.leafTint,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     ).whenComplete(() => _isShortcutsHelpOpen = false);
   }
 
