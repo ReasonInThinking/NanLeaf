@@ -32,7 +32,7 @@ if not matches:
     print("Файл NanLeaf-x86_64.AppImage не найден в домашней папке")
     exit(1)
 
-app_path = matches.pop(0)
+app_path = matches[0]
 app_dir = os.path.dirname(app_path)
 os.chmod(app_path, 0o755)
 
@@ -54,11 +54,11 @@ if os.path.exists(logo_src):
     shutil.copy2(logo_src, icon_dest)
 else:
     with tempfile.TemporaryDirectory() as tmp:
-        for candidate in ("logo.png", "nan_leaf.png", ".DirIcon"):
+        for candidate in ("nan_leaf.png", "logo.png", ".DirIcon"):
             subprocess.run([app_path, "--appimage-extract", candidate], cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             extracted = os.path.join(tmp, "squashfs-root", candidate)
             if os.path.exists(extracted):
-                shutil.copy2(extracted, icon_dest)
+                shutil.copy(extracted, icon_dest)
                 break
 
 desktop_dir = os.path.expanduser("~/.local/share/applications")
@@ -93,10 +93,11 @@ for rc in ("~/.bashrc", "~/.zshrc", "~/.profile"):
         content = open(rc_path).read()
         if ".local/bin" not in content:
             with open(rc_path, "a") as f:
-                f.write("\nexport PATH=\"HOME/.local/bin:PATH\"\n")
+                f.write("\nexport PATH=\"$HOME/.local/bin:$PATH\"\n")
 
 print("Готово! Ярлык создан (без дублей), запуск из терминала: nanleaf")
 '
+
 ```
 
 *(Если команда `nanleaf` не заработала сразу в текущем окне терминала, выполните `source ~/.bashrc` или откройте новую вкладку.)*
