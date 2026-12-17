@@ -1541,6 +1541,20 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         !ctrl &&
         !_isQuickSearchOpen &&
         !_isSketchBoardOpen &&
+        _activeNote == null &&
+        event is KeyDownEvent &&
+        (event.physicalKey == PhysicalKeyboardKey.delete ||
+            event.logicalKey == LogicalKeyboardKey.delete)) {
+      if (_selectedCategory != 'Все' && _selectedCategory != 'Без категории') {
+        _deleteCategory(_selectedCategory);
+      }
+      return true;
+    }
+
+    if (alt &&
+        !ctrl &&
+        !_isQuickSearchOpen &&
+        !_isSketchBoardOpen &&
         _activeNote != null &&
         event is KeyDownEvent &&
         event.physicalKey == PhysicalKeyboardKey.keyM) {
@@ -1564,6 +1578,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         _toggleHeading(level: 2);
         return true;
       }
+
 
       if (k == PhysicalKeyboardKey.digit3) {
         _toggleSelectedLinesList(numbered: false);
