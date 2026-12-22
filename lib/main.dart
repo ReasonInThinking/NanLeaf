@@ -133,6 +133,32 @@ class LeafTheme {
     Color(0xFFB38D52), // Пшеница
     Color(0xFF4E94A8), // Лагуна
     Color(0xFF849E5E), // Мох
+    Color(0xFFBF6D88), // Пион
+    Color(0xFF4C9E9E), // Бирюза
+    Color(0xFFC28258), // Абрикос
+    Color(0xFF6C88C2), // Цикорий
+    Color(0xFF64A66A), // Папоротник
+    Color(0xFFA874A8), // Орхидея
+    Color(0xFFB59B4E), // Мёд
+    Color(0xFF5492AD), // Фьорд
+    Color(0xFFBD746C), // Коралл
+    Color(0xFF4F9E78), // Базилик
+    Color(0xFF8278BE), // Ирис
+    Color(0xFFB8885C), // Миндаль
+    Color(0xFF5B9994), // Полынь
+    Color(0xFFB06E98), // Мальва
+    Color(0xFF8EA156), // Липа
+    Color(0xFF5F84B0), // Сланец
+    Color(0xFFC27B5E), // Персик
+    Color(0xFF4A998E), // Селадон
+    Color(0xFF9B76B8), // Аметист
+    Color(0xFF73A162), // Тимьян
+    Color(0xFFB8707D), // Клюква
+    Color(0xFF5296A3), // Аквамарин
+    Color(0xFFAD9356), // Лён
+    Color(0xFF7A80B8), // Люпин
+    Color(0xFF5EA37C), // Мелисса
+    Color(0xFFB57C68), // Глина
   ];
 
 
@@ -362,13 +388,15 @@ TextSpan buildTextWithTagsSpan(
   String line,
   TextStyle baseStyle,
   Color tagColor,
-  void Function(String tag) onTagTap,
-) {
+  void Function(String tag) onTagTap, {
+  void Function(String fragment)? onTitleLinkTap,
+}) {
   final combinedRegex = RegExp(
     r'\[([^\]]+)\]\((https?://[^\s)]+)\)'
     r'|(https?://[^\s)\]]+)'
     r'|(?:^|(?<=[\s(\[{"\x27]))#([A-Za-zА-Яа-яЁё0-9_-]{1,32})'
-    r'|\*\*([^\*\n]+?)\*\*',
+    r'|\*\*([^\*\n]+?)\*\*'
+    r'|~([^~\n]+?)~',
   );
 
   final spans = <InlineSpan>[];
@@ -436,8 +464,46 @@ TextSpan buildTextWithTagsSpan(
           ),
         ),
       );
+    } else if (m.group(6) != null) {
+      final fragment = m.group(6)!;
+      final onTap =
+          onTitleLinkTap == null ? null : () => onTitleLinkTap(fragment);
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: MouseRegion(
+              cursor: onTap == null
+                  ? SystemMouseCursors.basic
+                  : SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: onTap,
+                child: Icon(
+                  Icons.auto_stories_outlined,
+                  size: (baseStyle.fontSize ?? 16) * 0.92,
+                  color: tagColor,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      spans.add(
+        TextSpan(
+          text: fragment,
+          style: baseStyle.copyWith(
+            color: tagColor,
+            fontWeight: FontWeight.w600,
+            decoration: TextDecoration.underline,
+            decorationColor: tagColor.withOpacity(0.55),
+            decorationStyle: TextDecorationStyle.dotted,
+          ),
+          recognizer:
+              onTap == null ? null : (TapGestureRecognizer()..onTap = onTap),
+        ),
+      );
     }
-
 
     lastIndex = m.end;
   }
@@ -1300,7 +1366,8 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _mainSearchFocusNode = FocusNode();
-  int _gardenSelectedIndex = -1;  
+  int _gardenSelectedIndex = -1;
+  final Map<String, GlobalKey> _gardenCardKeys = {};
   DateTime? _ignoreEnterUntil;
 
   final ScrollController _tagScrollCtrl = ScrollController();
@@ -1313,6 +1380,93 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
   VoidCallback _syncChunksToBody = () {};
   bool _isReaderDrawerOpen = false;
   int _readerDrawerTab = 0;
+
+  void _adjustTableCellNumber({
+    required int tableOccurrence,
+    required int rowIndex,
+    required int colIndex,
+    required int delta,
+  }) {
+    final note = _activeNote;
+    if (note == null) return;
+
+    final tableRegex = RegExp(r':::table\s*\n([\s\S]*?)\n:::', multiLine: true);
+    final matches = tableRegex.allMatches(note.body).toList();
+    if (tableOccurrence < 0 || tableOccurrence >= matches.length) return;
+
+    final match = matches[tableOccurrence];
+    final innerLines = match.group(1)!.split('\n');
+    if (rowIndex < 0 || rowIndex >= innerLines.length) return;
+
+    final cells = innerLines[rowIndex].split('|');
+    if (colIndex < 0 || colIndex >= cells.length) return;
+
+    final m = RegExp(
+      r'^([^A-Za-zА-Яа-яЁё\d\-]*?)(-?\d+)([^A-Za-zА-Яа-яЁё\d]*)$',
+    ).firstMatch(cells[colIndex]);
+    if (m == null) return;
+
+    final prefix = m.group(1)!;
+    final currentVal = int.parse(m.group(2)!);
+    final suffix = m.group(3)!;
+    cells[colIndex] = '$prefix${currentVal + delta}$suffix';
+
+    innerLines[rowIndex] = cells.join('|');
+    final replacement = ':::table\n${innerLines.join('\n')}\n:::';
+    final updatedBody =
+        note.body.replaceRange(match.start, match.end, replacement);
+
+    setState(() {
+      note.body = updatedBody;
+      _bodyCtrl.text = updatedBody;
+    });
+    _saveData();
+    playSound('audio-volume-change');
+  }
+
+
+  bool _wrapSelectionWithTilde() {
+    TextEditingController? fieldCtrl;
+    final focusCtx = FocusManager.instance.primaryFocus?.context;
+    if (focusCtx != null) {
+      final editable = focusCtx.widget is EditableText
+          ? focusCtx.widget as EditableText
+          : focusCtx.findAncestorWidgetOfExactType<EditableText>();
+      fieldCtrl = editable?.controller;
+    }
+
+    if (fieldCtrl == null) {
+      if (_chunkCtrls.isNotEmpty) {
+        final safeIdx = _activeChunkIdx.clamp(0, _chunkCtrls.length - 1);
+        fieldCtrl = _chunkCtrls[safeIdx];
+      } else {
+        fieldCtrl = _bodyCtrl;
+      }
+    }
+
+
+    final text = fieldCtrl.text;
+    final sel = fieldCtrl.selection;
+    final start = sel.isValid ? sel.start.clamp(0, text.length) : text.length;
+    final end = sel.isValid ? sel.end.clamp(0, text.length) : text.length;
+
+    if (start == end) {
+      fieldCtrl.value = TextEditingValue(
+        text: text.replaceRange(start, end, '~~'),
+        selection: TextSelection.collapsed(offset: start + 1),
+      );
+    } else {
+      final selected = text.substring(start, end);
+      final wrapped = '~$selected~';
+      fieldCtrl.value = TextEditingValue(
+        text: text.replaceRange(start, end, wrapped),
+        selection: TextSelection.collapsed(offset: start + wrapped.length),
+      );
+    }
+
+    _syncChunksToBody();
+    return true;
+  }
 
 
   void _smoothScrollBy(double delta) {
@@ -1328,6 +1482,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       curve: Curves.easeOutCubic,
     );
   }
+
 
   List<LeafNote> _notes = [];
   List<String> _categories = [
@@ -1468,6 +1623,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
   bool _isQuickSearchOpen = false;
   bool _isShortcutsHelpOpen = false;
   bool _isSketchBoardOpen = false;
+  bool _isNewNoteDialogOpen = false;
   VoidCallback? _sketchUndoCallback;
   VoidCallback? _sketchRedoCallback;
   void Function(int index)? _sketchSelectToolCallback;
@@ -1513,29 +1669,13 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         !shift &&
         event is KeyDownEvent &&
         event.physicalKey == PhysicalKeyboardKey.slash) {
-      final focusCtx = FocusManager.instance.primaryFocus?.context;
-      EditableText? editable;
-      if (focusCtx != null) {
-        if (focusCtx.widget is EditableText) {
-          editable = focusCtx.widget as EditableText;
-        } else {
-          editable = focusCtx.findAncestorWidgetOfExactType<EditableText>();
-        }
-      }
-      if (editable != null) {
-        final fieldCtrl = editable.controller;
-        final sel = fieldCtrl.selection;
-        final text = fieldCtrl.text;
-        final start = sel.isValid ? sel.start : text.length;
-        final end = sel.isValid ? sel.end : text.length;
-        fieldCtrl.value = TextEditingValue(
-          text: text.replaceRange(start, end, '#'),
-          selection: TextSelection.collapsed(offset: start + 1),
-        );
+      if (_isEditing && _activeNote != null) {
+        _toggleInlineTag();
         return true;
       }
       return false;
     }
+
 
     if (alt &&
         !ctrl &&
@@ -1636,6 +1776,9 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       if (k == PhysicalKeyboardKey.keyG) {
         _insertTableBlock();
         return true;
+      }
+      if (k == PhysicalKeyboardKey.keyF) {
+        return _wrapSelectionWithTilde();
       }
     }
 
@@ -1785,6 +1928,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         _mainSearchFocusNode.requestFocus();
         return true;
       }
+      
       final notes = _visibleNotes;
       if (notes.isNotEmpty) {
         final isShift = HardwareKeyboard.instance.isShiftPressed;
@@ -1799,8 +1943,25 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                       notes.length;
             }
           });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_gardenSelectedIndex < 0 ||
+                _gardenSelectedIndex >= notes.length) {
+              return;
+            }
+            final cardCtx =
+                _gardenCardKeys[notes[_gardenSelectedIndex].id]?.currentContext;
+            if (cardCtx != null) {
+              Scrollable.ensureVisible(
+                cardCtx,
+                alignment: 0.5,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+              );
+            }
+          });
           return true;
         }
+
         if (_gardenSelectedIndex >= 0 &&
             _gardenSelectedIndex < notes.length &&
             (event.physicalKey == PhysicalKeyboardKey.enter ||
@@ -1846,11 +2007,18 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     }
 
     if (ctrl && event.physicalKey == PhysicalKeyboardKey.keyN) {
-      if (!_isQuickSearchOpen && _activeNote == null) {
-        Future.microtask(_createNewNote);
+      if (!_isQuickSearchOpen &&
+          !_isSketchBoardOpen &&
+          !_isNewNoteDialogOpen) {
+        if (_activeNote == null) {
+          _createNewNote();
+        } else {
+          Future.microtask(_requestCreateNewNote);
+        }
       }
       return true;
     }
+
 
     if (alt &&
         event.physicalKey == PhysicalKeyboardKey.keyN &&
@@ -1925,7 +2093,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         event.physicalKey == PhysicalKeyboardKey.keyO &&
         _activeNote != null &&
         !_isEditing &&
-        !_isZenMode &&
+        _isZenMode &&
         !_isQuickSearchOpen &&
         !_isSketchBoardOpen) {
       setState(() => _isReaderDrawerOpen = !_isReaderDrawerOpen);
@@ -3510,9 +3678,175 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
   }
 
 
+  Future<void> _requestCreateNewNote() async {
+    if (_isNewNoteDialogOpen) return;
+    if (_activeNote == null) {
+      _createNewNote();
+      return;
+    }
+
+    _isNewNoteDialogOpen = true;
+    try {
+      final solidBg = Color.alphaBlend(
+        _atm.surfaceHigh,
+        _atm.bg.withAlpha(255),
+      );
+      final accent =
+          LeafTheme.colorForCategory(_activeNote!.category, _categories);
+      final hexAccent =
+          '#${accent.value.toRadixString(16).substring(2).padLeft(6, '0')}';
+
+      final newLeafSvg = '''
+<svg xmlns="http://w3.org" viewBox="0 0 380 86" width="380" height="86">
+  <defs>
+    <linearGradient id="nlGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="$hexAccent" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="$hexAccent" stop-opacity="0.05"/>
+    </linearGradient>
+  </defs>
+  <rect width="380" height="86" rx="16" fill="url(#nlGrad)"/>
+  <circle cx="48" cy="43" r="24" fill="$hexAccent" fill-opacity="0.16"/>
+  <path d="M48 25 C61 33, 64 47, 48 61 C32 47, 35 33, 48 25 Z" fill="none" stroke="$hexAccent" stroke-width="2.1"/>
+  <line x1="48" y1="33" x2="48" y2="61" stroke="$hexAccent" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="62" cy="54" r="9.5" fill="$hexAccent"/>
+  <line x1="62" y1="50" x2="62" y2="58" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+  <line x1="58" y1="54" x2="66" y2="54" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+</svg>
+''';
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierColor: Colors.black54,
+        builder: (ctx) => Dialog(
+          backgroundColor: solidBg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: BorderSide(color: accent.withOpacity(0.35), width: 1.3),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: SvgPicture.string(
+                          newLeafSvg,
+                          width: double.infinity,
+                          height: 82,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 88, right: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Создать новый лист?',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                                color: _atm.textMain,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              _isEditing
+                                  ? 'Текущий лист автоматически сохранится'
+                                  : 'Переход из режима просмотра',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: _atm.textDim,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    _isEditing
+                        ? 'Все внесённые изменения в текущем листе будут бережно сохранены, после чего откроется новый чистый лист.'
+                        : 'Текущий открытый лист закроется, и вы сразу перейдёте к созданию нового чистого листа.',
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.45,
+                      color: _atm.textMain.withOpacity(0.88),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 10),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: Text(
+                          'Отмена (Esc)',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: _atm.textDim,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      FilledButton.icon(
+                        autofocus: true,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: accent,
+                          foregroundColor: _atm.bg,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 18, vertical: 11),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text(
+                          'ОК',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      if (confirmed == true) {
+        _createNewNote();
+      }
+    } finally {
+      _isNewNoteDialogOpen = false;
+    }
+  }
+
+
+
 
   void _createNewNote() {
-    if (_activeNote != null) return;  
+    if (_isEditing && _activeNote != null) _saveActiveNote();
     final customCats = _categories.where((c) => c != 'Все').toList();
     final targetCat = _selectedCategory == 'Все'
         ? (customCats.isNotEmpty ? customCats.first : 'Без категории')
@@ -3533,7 +3867,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       _bodyCtrl.text = initialBody;
       _isEditing = true;
     });
-    playSound('message-new-instant');
+    playSound('dialog-information');
     _saveData();
   }
 
@@ -3546,7 +3880,31 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     });
     playSound('audio-volume-change');
   }
-  
+
+  void _openNoteByTitleFragment(String fragment) {
+    final needle = fragment.trim().toLowerCase();
+    if (needle.isEmpty) return;
+
+    LeafNote? target;
+    for (final n in _notes) {
+      if (n.id == _activeNote?.id) continue;
+      if (n.title.toLowerCase().contains(needle)) {
+        target = n;
+        break;
+      }
+    }
+    if (target == null) return;
+
+    final prev = _activeNote;
+    if (prev != null) {
+      if (_isEditing) _saveActiveNote();
+      prev.isPinned = true;
+      _saveData();
+    }
+
+    _openNote(target, edit: false);
+  }
+
   void _navigateAdjacentNote(int offset) {
     final current = _activeNote;
     if (current == null) return;
@@ -3563,7 +3921,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     final nextIdx = (idx + offset + list.length) % list.length;
     _openNote(list[nextIdx], edit: false);
   }
-
 
   void _cyclePinnedNotes(int offset) {
     final pinned = _pinnedNotes;
@@ -4242,8 +4599,9 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
   void _toggleHeading({required int level}) {
     final prefix = level == 1 ? '# ' : '## ';
-    final text = _bodyCtrl.text;
-    final sel = _bodyCtrl.selection;
+    final ctrl = _activeEditorCtrl();
+    final text = ctrl.text;
+    final sel = ctrl.selection;
 
     if (!sel.isValid || sel.isCollapsed) {
       _insertLineSnippet(prefix);
@@ -4276,13 +4634,14 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     final replacement = updatedLines.join('\n');
     final newText = text.replaceRange(lineStart, lineEnd, replacement);
 
-    _bodyCtrl.value = TextEditingValue(
+    ctrl.value = TextEditingValue(
       text: newText,
       selection: TextSelection(
         baseOffset: lineStart,
         extentOffset: lineStart + replacement.length,
       ),
     );
+    _syncChunksToBody();
   }
 
 
@@ -4290,8 +4649,9 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
 
   void _toggleInlineTag() {
-    final text = _bodyCtrl.text;
-    final sel = _bodyCtrl.selection;
+    final ctrl = _activeEditorCtrl();
+    final text = ctrl.text;
+    final sel = ctrl.selection;
 
     if (!sel.isValid || sel.isCollapsed) {
       _insertEmoji('#');
@@ -4310,25 +4670,27 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     // Если выделение уже начинается с # — убираем решётку
     if (selected.startsWith('#') && selected.length > 1) {
       final untagged = selected.substring(1);
-      _bodyCtrl.value = TextEditingValue(
+      ctrl.value = TextEditingValue(
         text: text.replaceRange(start, end, untagged),
         selection: TextSelection(
           baseOffset: start,
           extentOffset: start + untagged.length,
         ),
       );
+      _syncChunksToBody();
       return;
     }
 
     // Если # стоит прямо перед выделением — тоже убираем
     if (start >= 1 && text[start - 1] == '#') {
-      _bodyCtrl.value = TextEditingValue(
+      ctrl.value = TextEditingValue(
         text: text.replaceRange(start - 1, end, selected),
         selection: TextSelection(
           baseOffset: start - 1,
           extentOffset: start - 1 + selected.length,
         ),
       );
+      _syncChunksToBody();
       return;
     }
 
@@ -4343,13 +4705,14 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     final prefix = needLeadingSpace ? ' #' : '#';
     final tagged = '$prefix$normalized';
 
-    _bodyCtrl.value = TextEditingValue(
+    ctrl.value = TextEditingValue(
       text: text.replaceRange(start, end, tagged),
       selection: TextSelection(
         baseOffset: start + prefix.length,
         extentOffset: start + tagged.length,
       ),
     );
+    _syncChunksToBody();
   }
 
 
@@ -4408,8 +4771,9 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
 
   void _toggleCalloutBlock() {
-    final text = _bodyCtrl.text;
-    final sel = _bodyCtrl.selection;
+    final ctrl = _activeEditorCtrl();
+    final text = ctrl.text;
+    final sel = ctrl.selection;
 
     if (!sel.isValid || sel.isCollapsed) {
       _insertLineSnippet('=*  *=');
@@ -4430,33 +4794,43 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         selected.endsWith('*=') &&
         selected.length > 4) {
       final unwrapped = selected.substring(2, selected.length - 2).trim();
-      _bodyCtrl.value = TextEditingValue(
+      ctrl.value = TextEditingValue(
         text: text.replaceRange(start, end, unwrapped),
         selection: TextSelection(
           baseOffset: start,
           extentOffset: start + unwrapped.length,
         ),
       );
+      _syncChunksToBody();
       return;
     }
 
     // Оборачиваем выделенный текст в =* ... *=
     final wrapped = '=* $selected *=';
-    _bodyCtrl.value = TextEditingValue(
+    ctrl.value = TextEditingValue(
       text: text.replaceRange(start, end, wrapped),
       selection: TextSelection(
         baseOffset: start + 3,
         extentOffset: start + 3 + selected.length,
       ),
     );
+    _syncChunksToBody();
   }
 
 
 
+  TextEditingController _activeEditorCtrl() {
+    if (_chunkCtrls.isNotEmpty) {
+      final safeIdx = _activeChunkIdx.clamp(0, _chunkCtrls.length - 1);
+      return _chunkCtrls[safeIdx];
+    }
+    return _bodyCtrl;
+  }
 
   void _toggleInlineMarker() {
-    final text = _bodyCtrl.text;
-    final sel = _bodyCtrl.selection;
+    final ctrl = _activeEditorCtrl();
+    final text = ctrl.text;
+    final sel = ctrl.selection;
 
     if (!sel.isValid || sel.isCollapsed) {
       _insertEmoji('**текст**');
@@ -4472,13 +4846,14 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         selected.endsWith('**') &&
         selected.length > 4) {
       final unwrapped = selected.substring(2, selected.length - 2);
-      _bodyCtrl.value = TextEditingValue(
+      ctrl.value = TextEditingValue(
         text: text.replaceRange(start, end, unwrapped),
         selection: TextSelection(
           baseOffset: start,
           extentOffset: start + unwrapped.length,
         ),
       );
+      _syncChunksToBody();
       return;
     }
 
@@ -4487,32 +4862,33 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         end + 2 <= text.length &&
         text.substring(start - 2, start) == '**' &&
         text.substring(end, end + 2) == '**') {
-      _bodyCtrl.value = TextEditingValue(
+      ctrl.value = TextEditingValue(
         text: text.replaceRange(start - 2, end + 2, selected),
         selection: TextSelection(
           baseOffset: start - 2,
           extentOffset: start - 2 + selected.length,
         ),
       );
+      _syncChunksToBody();
       return;
     }
 
     // Иначе оборачиваем выделенный текст в **...**
     final wrapped = '**$selected**';
-    _bodyCtrl.value = TextEditingValue(
+    ctrl.value = TextEditingValue(
       text: text.replaceRange(start, end, wrapped),
       selection: TextSelection(
         baseOffset: start + 2,
         extentOffset: start + 2 + selected.length,
       ),
     );
+    _syncChunksToBody();
   }
 
-
-
   void _toggleSelectedLinesList({required bool numbered}) {
-    final text = _bodyCtrl.text;
-    final sel = _bodyCtrl.selection;
+    final ctrl = _activeEditorCtrl();
+    final text = ctrl.text;
+    final sel = ctrl.selection;
 
     if (!sel.isValid || sel.isCollapsed) {
       if (numbered) {
@@ -4549,15 +4925,18 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     final replacement = updatedLines.join('\n');
     final newText = text.replaceRange(lineStart, lineEnd, replacement);
 
-    _bodyCtrl.value = TextEditingValue(
+    ctrl.value = TextEditingValue(
       text: newText,
       selection: TextSelection(
         baseOffset: lineStart,
         extentOffset: lineStart + replacement.length,
       ),
     );
-
+    _syncChunksToBody();
   }
+
+
+
 
 
 
@@ -5709,7 +6088,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
           const SizedBox(height: 18),
           GestureDetector(
-            onTap: _createNewNote,
+            onTap: _requestCreateNewNote,
             child: Container(
               padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 14),
               decoration: BoxDecoration(
@@ -5787,6 +6166,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                 return GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () {
+                    if (_isEditing && _activeNote != null) _saveActiveNote();
                     setState(() {
                       _selectedCategory = cat;
                       _selectedTag = null;
@@ -5871,6 +6251,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
               },
             ),
           ),
+
 
           if (_pinnedNotes.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -6294,6 +6675,8 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
             runSpacing: spacing,
             children: List.generate(notes.length, (idx) {
               final note = notes[idx];
+              final cardKey =
+                  _gardenCardKeys.putIfAbsent(note.id, () => GlobalKey());
               final isCardSelected = idx == _gardenSelectedIndex;
               final accent =
                   LeafTheme.colorForCategory(note.category, _categories);
@@ -6303,6 +6686,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
               final isLongTitle = titleText.length > 32;
 
               return MouseRegion(
+                key: cardKey,
                 cursor: SystemMouseCursors.click,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
@@ -6317,6 +6701,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                       14.0 * s,
                       16.0 * s,
                     ),
+
                     decoration: BoxDecoration(
                       color: _atm.surface,
                       borderRadius: BorderRadius.only(
@@ -7167,7 +7552,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
           width: 1.0,
         ),
       ),
-  
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -7194,7 +7578,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                 icon: const Icon(Icons.arrow_back_rounded, size: 18),
                 label: const Text('В сад'),
               ),
-              if (!_isEditing && !_isZenMode)
+              if (!_isEditing && _isZenMode)
                 Tooltip(
                   message: _isReaderDrawerOpen
                       ? 'Свернуть панель оглавления и разделов'
@@ -7234,7 +7618,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
-                              color: _isReaderDrawerOpen ? accent : _atm.textDim,
+                              color: _atm.textDim,
                             ),
                           ),
                         ],
@@ -7242,6 +7626,8 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                     ),
                   ),
                 ),
+
+
               if (_visibleNotes.length > 1) ...[
                 IconButton(
                   tooltip: 'Предыдущий лист (Alt + ←)',
@@ -7640,7 +8026,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                     label: 'Подзаголовок H2',
                     action: () => _toggleHeading(level: 2),
                   ),
-                  
                   (
                     key: '3',
                     label: 'Список',
@@ -7651,7 +8036,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                     label: 'Нумерация',
                     action: () => _toggleSelectedLinesList(numbered: true)
                   ),
-
                   (
                     key: '5',
                     label: 'Линия',
@@ -7667,7 +8051,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                     label: 'Блок',
                     action: _toggleCalloutBlock,
                   ),
-                  
                   (key: 'Q', label: 'Тег', action: _toggleInlineTag),
                   (key: 'W', label: 'Ссылка', action: _insertLinkTemplate),
                   (key: 'E', label: 'Код', action: _toggleCodeBlock),
@@ -7684,7 +8067,13 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                     action: () => _showEditorEmojiPicker(accent)
                   ),
                   (key: 'G', label: 'Таблица', action: _insertTableBlock),
+                  (
+                    key: 'F',
+                    label: 'Ссылка на лист',
+                    action: () => _wrapSelectionWithTilde(),
+                  ),
                 ];
+
 
 
 
@@ -7888,6 +8277,13 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                               shortLabel: 'Таблица',
                               icon: Icons.table_chart_outlined,
                               onTap: _insertTableBlock,
+                            ),
+                            iconOnlyBtn(
+                              tip: 'Ссылка на другой лист (~фрагмент~)',
+                              keyHint: 'F',
+                              shortLabel: 'Связь',
+                              icon: Icons.auto_stories_outlined,
+                              onTap: () => _wrapSelectionWithTilde(),
                             ),
                           ],
                         ),
@@ -8152,19 +8548,61 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                             String rawCell, int rIdx, int cIdx) {
                           final isHeader = rIdx == 0;
                           Widget? badge;
+                          String statusToken = '';
                           String text = rawCell;
                           if (rawCell.startsWith('[ok]')) {
+                            statusToken = '[ok]';
                             badge = const Icon(Icons.check_circle_rounded,
                                 size: 20, color: Color(0xFF4CAF7D));
                             text = rawCell.substring(4).trimLeft();
                           } else if (rawCell.startsWith('[no]')) {
+                            statusToken = '[no]';
                             badge = const Icon(Icons.cancel_rounded,
                                 size: 20, color: Color(0xFFE06C75));
                             text = rawCell.substring(4).trimLeft();
                           } else if (rawCell.startsWith('[warn]')) {
+                            statusToken = '[warn]';
                             badge = const Icon(Icons.warning_amber_rounded,
                                 size: 20, color: Color(0xFFE5C07B));
                             text = rawCell.substring(6).trimLeft();
+                          }
+
+                          final numMatch = !isHeader
+                              ? RegExp(
+                                  r'^([^A-Za-zА-Яа-яЁё\d\-]*?)(-?\d+)([^A-Za-zА-Яа-яЁё\d]*)$',
+                                ).firstMatch(text.trim())
+                              : null;
+
+                          void stepCellNumber(int delta) {
+                            if (numMatch == null || _activeNote == null) return;
+                            final prefix = numMatch.group(1)!;
+                            final cur = int.parse(numMatch.group(2)!);
+                            final suffix = numMatch.group(3)!;
+                            final updatedValue = '$prefix${cur + delta}$suffix';
+                            final newRawCell = statusToken.isEmpty
+                                ? updatedValue
+                                : '$statusToken $updatedValue';
+
+                            final oldSerialized = rows
+                                .map((row) =>
+                                    row.map((cell) => cell.trim()).join(' | '))
+                                .join('\n');
+                            rows[rIdx][cIdx] = newRawCell;
+                            final newSerialized = rows
+                                .map((row) =>
+                                    row.map((cell) => cell.trim()).join(' | '))
+                                .join('\n');
+
+                            final updatedBody = _activeNote!.body.replaceFirst(
+                              oldSerialized,
+                              newSerialized,
+                            );
+                            setState(() {
+                              _activeNote!.body = updatedBody;
+                              _bodyCtrl.text = updatedBody;
+                            });
+                            _saveData();
+                            playSound('audio-volume-change');
                           }
 
                           return Padding(
@@ -8204,10 +8642,45 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                       ),
                                     ),
                                   ),
+                                if (numMatch != null) ...[
+                                  const SizedBox(width: 6),
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(5),
+                                        onTap: () => stepCellNumber(1),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 3, vertical: 1),
+                                          child: Icon(
+                                            Icons.keyboard_arrow_up_rounded,
+                                            size: 22,
+                                            color: _atm.textDim,
+                                          ),
+                                        ),
+                                      ),
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(5),
+                                        onTap: () => stepCellNumber(-1),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 3, vertical: 1),
+                                          child: Icon(
+                                            Icons.keyboard_arrow_down_rounded,
+                                            size: 22,
+                                            color: _atm.textDim,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ],
                             ),
                           );
                         }
+
 
                         return Container(
                           margin: const EdgeInsets.only(bottom: 16),
@@ -8346,6 +8819,8 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                                 (clickedTag) =>
                                                     _selectTagFilter(
                                                         clickedTag),
+                                                onTitleLinkTap:
+                                                    _openNoteByTitleFragment,
                                               ),
                                             ),
                                           ),
@@ -8358,6 +8833,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                 ),
                               );
                             }
+
 
 
                             if (trimmed == '---' || trimmed == '***') {
@@ -8478,6 +8954,8 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                           accent,
                                           (clickedTag) =>
                                               _selectTagFilter(clickedTag),
+                                          onTitleLinkTap:
+                                              _openNoteByTitleFragment,
                                         ),
                                       ),
                                     ),
@@ -8485,6 +8963,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                 ),
                               );
                             }
+
 
                             // Нумерованный список (1. , 2. , 10. )
                             final numMatch =
@@ -8533,6 +9012,8 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                           accent,
                                           (clickedTag) =>
                                               _selectTagFilter(clickedTag),
+                                          onTitleLinkTap:
+                                              _openNoteByTitleFragment,
                                         ),
                                       ),
                                     ),
@@ -8540,6 +9021,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                 ),
                               );
                             }
+
 
 
 
@@ -8558,6 +9040,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                   ),
                                   accent,
                                   (clickedTag) => _selectTagFilter(clickedTag),
+                                  onTitleLinkTap: _openNoteByTitleFragment,
                                 ),
                               ),
                             );
@@ -8565,6 +9048,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                         ),
                       );
                     }
+
 
                     final isCopied = _copiedCodeBlock == seg.content;
                     return Container(
@@ -8808,7 +9292,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                 keyRow('Tab / Enter', 'Выбор и открытие листа'),
                                 keyRow('Пробел', 'Листать закреплённые листы'),
                                 keyRow('Backspace / Esc', 'Вернуться на главную'),
-                                keyRow('Alt + O', 'Оглавление листа'),
+                                keyRow('Alt + O', 'Оглавление листа (в Zen)'),
                                 keyRow('Alt + ← / →', 'Соседний лист'),
                                 keyRow('Ctrl + / − / Колесо', 'Масштаб блоков / текста'),
                                 keyRow('Ctrl + Del', 'Удалить лист'),
@@ -8834,7 +9318,8 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                 const SizedBox(height: 8),
                                 keyRow('Alt + N', 'Редактировать / Готово'),
                                 keyRow('Alt (удержать)', 'Панель редактора'),
-                                keyRow('Alt + /', 'Вставить #тег в поле ввода'),
+                                keyRow('Alt + /', '#тег (или на выделение)'),
+                                keyRow('Alt + F / ~текст~', 'Связь с другим листом'),
                                 keyRow('Alt + M', 'Выбрать значок листа'),
                                 keyRow('Alt + ↑ / ↓', 'Сменить категорию (главная / лист)'),
                                 keyRow('Alt + Del', 'Удалить выбранную категорию'),
@@ -8842,9 +9327,10 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                 keyRow('-  или  1.', 'Маркированный / нумер. список'),
                                 keyRow('#  или  ##', 'Заголовок / подзаголовок'),
                                 keyRow('**текст**  /  =* *=', 'Маркер / акцентный блок'),
+                                keyRow('▲ / ▼ в таблице', 'Счётчик чисел (просмотр)'),
                                 keyRow('1–8 / Ctrl+Z', 'Инструменты скетча'),
-                                
                               ],
+
                             ),
                           ),
                         ],
@@ -9042,8 +9528,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       onPointerSignal: _handleCtrlWheel,
       child: CallbackShortcuts(
         bindings: <ShortcutActivator, VoidCallback>{
-          const SingleActivator(LogicalKeyboardKey.keyN, control: true):
-              _createNewNote,
           const SingleActivator(LogicalKeyboardKey.keyF, control: true):
               _showGlobalCommandSearch,
           const SingleActivator(LogicalKeyboardKey.equal, control: true): () =>
@@ -9060,6 +9544,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                   : _changeFontScale(1.0 - _fontScale),
           const SingleActivator(LogicalKeyboardKey.escape): _handleEscapeKey,
         },
+
         child: Focus(
           autofocus: true,
           child: Theme(
@@ -9109,10 +9594,13 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                                 child: ConstrainedBox(
                                                   constraints: BoxConstraints(
                                                     maxWidth: _isZenMode
-                                                        ? 1160
+                                                        ? (_isReaderDrawerOpen &&
+                                                                !_isEditing
+                                                            ? 1440
+                                                            : 1160)
                                                         : double.infinity,
                                                   ),
-                                                  child: Row(
+                                                  child: Row(                                           
                                                     crossAxisAlignment:
                                                         CrossAxisAlignment
                                                             .stretch,
@@ -9133,8 +9621,8 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                                       ),
                                                       if (_isReaderDrawerOpen &&
                                                           !_isEditing &&
-                                                          !_isZenMode &&
-                                                          screenWidth >= 1150 &&
+                                                          _isZenMode &&
+                                                          screenWidth >= 900 &&
                                                           _activeNote !=
                                                               null) ...[
                                                         const SizedBox(
@@ -9142,6 +9630,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                                         _buildReaderSideDrawer(
                                                             _activeNote!),
                                                       ],
+
                                                     ],
                                                   ),
                                                 ),

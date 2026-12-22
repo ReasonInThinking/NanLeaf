@@ -114,40 +114,8 @@ static void open_nanleaf_video_window(GtkWindow* main_win, const gchar* url,
       GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
   g_object_unref(css);
 
-  GtkWidget* vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-  gtk_container_add(GTK_CONTAINER(player_win), vbox);
-
-  GtkWidget* bar = gtk_event_box_new();
-  gtk_widget_set_name(bar, "nanleaf-bar");
-  gtk_widget_set_size_request(bar, -1, 32);
-
-  GtkWidget* hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
-  gtk_container_add(GTK_CONTAINER(bar), hbox);
-
-  GtkWidget* lbl = gtk_label_new(badge_text);
-  gtk_widget_set_name(lbl, "nanleaf-title");
-  gtk_widget_set_halign(lbl, GTK_ALIGN_START);
-  gtk_box_pack_start(GTK_BOX(hbox), lbl, TRUE, TRUE, 14);
-
-  GtkWidget* close_btn = gtk_button_new_with_label("✕");
-  gtk_widget_set_name(close_btn, "nanleaf-close");
-  gtk_button_set_relief(GTK_BUTTON(close_btn), GTK_RELIEF_NONE);
-  gtk_box_pack_end(GTK_BOX(hbox), close_btn, FALSE, FALSE, 0);
-
-  GtkWidget* pin_btn = gtk_toggle_button_new_with_label("📌");
-  gtk_widget_set_name(pin_btn, "nanleaf-pin");
-  gtk_button_set_relief(GTK_BUTTON(pin_btn), GTK_RELIEF_NONE);
-  gtk_widget_set_tooltip_text(pin_btn, "Закрепить поверх всех окон");
-  gtk_box_pack_end(GTK_BOX(hbox), pin_btn, FALSE, FALSE, 0);
-
-  g_signal_connect(pin_btn, "toggled",
-                   G_CALLBACK(on_player_pin_toggle), player_win);
-  g_signal_connect_swapped(close_btn, "clicked",
-                           G_CALLBACK(gtk_widget_destroy), player_win);
-  g_signal_connect(bar, "button-press-event",
-                   G_CALLBACK(on_player_bar_press), player_win);
-
-  gtk_box_pack_start(GTK_BOX(vbox), bar, FALSE, FALSE, 0);
+  GtkWidget* overlay = gtk_overlay_new();
+  gtk_container_add(GTK_CONTAINER(player_win), overlay);
 
   WebKitUserContentManager* ucm = webkit_user_content_manager_new();
   webkit_user_content_manager_register_script_message_handler(ucm, "nanleafFs");
@@ -178,9 +146,110 @@ static void open_nanleaf_video_window(GtkWindow* main_win, const gchar* url,
   webkit_settings_set_enable_media_stream(wk_settings, TRUE);
   webkit_settings_set_media_playback_requires_user_gesture(wk_settings, FALSE);
 
-  gtk_box_pack_start(GTK_BOX(vbox), GTK_WIDGET(web_view), TRUE, TRUE, 0);
+  gtk_container_add(GTK_CONTAINER(overlay), GTK_WIDGET(web_view));
+
+  GtkWidget* bar = gtk_event_box_new();
+  gtk_widget_set_name(bar, "nanleaf-bar");
+  gtk_widget_set_halign(bar, GTK_ALIGN_END);
+  gtk_widget_set_valign(bar, GTK_ALIGN_START);
+  gtk_widget_set_margin_top(bar, 8);
+  gtk_widget_set_margin_end(bar, 8);
+  gtk_widget_set_opacity(bar, 0.72);
+  gtk_widget_set_no_show_all(bar, TRUE);
+  gtk_widget_add_events(bar, GDK_BUTTON_PRESS_MASK);
+
+  GtkWidget* hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+  gtk_container_add(GTK_CONTAINER(bar), hbox);
+
+  GtkWidget* drag_lbl = gtk_label_new("  ⠿  ");
+  gtk_widget_set_tooltip_text(drag_lbl, "Перетащить окно");
+  gtk_box_pack_start(GTK_BOX(hbox), drag_lbl, FALSE, FALSE, 0);
+
+  GtkWidget* pin_btn = gtk_toggle_button_new_with_label("⌖");
+  gtk_widget_set_name(pin_btn, "nanleaf-pin");
+  gtk_button_set_relief(GTK_BUTTON(pin_btn), GTK_RELIEF_NONE);
+  gtk_widget_set_tooltip_text(pin_btn, "Закрепить поверх всех окон");
+  gtk_box_pack_start(GTK_BOX(hbox), pin_btn, FALSE, FALSE, 0);
+
+  GtkWidget* fs_btn = gtk_button_new_with_label("⛶");
+  gtk_widget_set_name(fs_btn, "nanleaf-fs");
+  gtk_button_set_relief(GTK_BUTTON(fs_btn), GTK_RELIEF_NONE);
+  gtk_widget_set_tooltip_text(fs_btn, "На весь экран");
+  gtk_box_pack_start(GTK_BOX(hbox), fs_btn, FALSE, FALSE, 0);
+
+  GtkWidget* close_btn = gtk_button_new_with_label("✕");
+  gtk_widget_set_name(close_btn, "nanleaf-close");
+  gtk_button_set_relief(GTK_BUTTON(close_btn), GTK_RELIEF_NONE);
+  gtk_box_pack_start(GTK_BOX(hbox), close_btn, FALSE, FALSE, 0);
+
+  g_signal_connect(pin_btn, "toggled",
+                   G_CALLBACK(on_player_pin_toggle), player_win);
+  g_signal_connect(
+      fs_btn, "clicked",
+      G_CALLBACK(+[](GtkWidget*, gpointer data) {
+        GtkWidget* win = GTK_WIDGET(data);
+        GdkWindow* gdk_win = gtk_widget_get_window(win);
+        const bool is_fs =
+            gdk_win &&
+            (gdk_window_get_state(gdk_win) & GDK_WINDOW_STATE_FULLSCREEN) != 0;
+        if (is_fs) {
+          gtk_window_unfullscreen(GTK_WINDOW(win));
+        } else {
+          gtk_window_fullscreen(GTK_WINDOW(win));
+        }
+      }),
+      player_win);
+  g_signal_connect_swapped(close_btn, "clicked",
+                           G_CALLBACK(gtk_widget_destroy), player_win);
+  g_signal_connect(bar, "button-press-event",
+                   G_CALLBACK(on_player_bar_press), player_win);
+
+  gtk_overlay_add_overlay(GTK_OVERLAY(overlay), bar);
+  gtk_widget_show(hbox);
+  gtk_widget_show(drag_lbl);
+  gtk_widget_show(pin_btn);
+  gtk_widget_show(fs_btn);
+  gtk_widget_show(close_btn);
+  gtk_widget_hide(bar);
+
+  gtk_widget_add_events(
+      GTK_WIDGET(web_view),
+      GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_POINTER_MOTION_MASK);
+  g_signal_connect(
+      web_view, "motion-notify-event",
+      G_CALLBACK(+[](GtkWidget* w, GdkEventMotion*, gpointer data) -> gboolean {
+        GtkWidget* win = gtk_widget_get_toplevel(w);
+        GdkWindow* gdk_win = gtk_widget_get_window(win);
+        const bool is_fs =
+            gdk_win &&
+            (gdk_window_get_state(gdk_win) & GDK_WINDOW_STATE_FULLSCREEN) != 0;
+        if (!is_fs) {
+          gtk_widget_show(GTK_WIDGET(data));
+        }
+        return FALSE;
+      }),
+      bar);
+  g_signal_connect(
+      player_win, "leave-notify-event",
+      G_CALLBACK(+[](GtkWidget*, GdkEventCrossing* ev, gpointer data) -> gboolean {
+        if (ev->detail != GDK_NOTIFY_INFERIOR) {
+          gtk_widget_hide(GTK_WIDGET(data));
+        }
+        return FALSE;
+      }),
+      bar);
+  g_signal_connect(
+      player_win, "window-state-event",
+      G_CALLBACK(+[](GtkWidget*, GdkEventWindowState* ev, gpointer data) -> gboolean {
+        if ((ev->new_window_state & GDK_WINDOW_STATE_FULLSCREEN) != 0) {
+          gtk_widget_hide(GTK_WIDGET(data));
+        }
+        return FALSE;
+      }),
+      bar);
+
   g_object_set_data(G_OBJECT(player_win), "nanleaf_player_wv", web_view);
-  g_object_set_data(G_OBJECT(player_win), "nanleaf_player_lbl", lbl);
+  g_object_set_data(G_OBJECT(player_win), "nanleaf_player_bar", bar);
   g_object_set_data(G_OBJECT(main_win), "nanleaf_player_win", player_win);
 
   g_signal_connect(player_win, "destroy",
