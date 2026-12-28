@@ -6,6 +6,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
+
 
 void main() => runApp(const NanLeafApp());
 
@@ -84,16 +86,17 @@ class LeafTheme {
     ),
 
     GreenhouseAtmosphere(
-      name: 'Кленовый пергамент',
-      bg: Color(0xFFEFEBE4),
-      surface: Color(0xFFFAF8F5),
-      surfaceHigh: Color(0xFFE6DDD6),
-      codeBg: Color(0xFFEBE4DC),
-      leafTint: Color(0xFFA93226),
-      textMain: Color(0xFF211F1D),
-      textDim: Color(0xFF635D57),
+      name: 'Новогодняя сказка',
+      bg: Color(0xFFF3F5F7),
+      surface: Color(0xFFFFFFFF),
+      surfaceHigh: Color(0xFFEAECEF),
+      codeBg: Color(0xFFF0F2F5),
+      leafTint: Color(0xFFC0392B),
+      textMain: Color(0xFF1D2124),
+      textDim: Color(0xFF606870),
       isLight: true,
     ),
+
 
 
 
@@ -383,7 +386,6 @@ List<ContentSegment> parseContentSegments(String body) {
 
 
 
-
 TextSpan buildTextWithTagsSpan(
   String line,
   TextStyle baseStyle,
@@ -396,18 +398,53 @@ TextSpan buildTextWithTagsSpan(
     r'|(https?://[^\s)\]]+)'
     r'|(?:^|(?<=[\s(\[{"\x27]))#([A-Za-zА-Яа-яЁё0-9_-]{1,32})'
     r'|\*\*([^\*\n]+?)\*\*'
-    r'|~([^~\n]+?)~',
+    r'|~([^~\n]+?)~'
+    r'|:svg:([A-Za-z0-9_-]+):',
   );
+
+
 
   final spans = <InlineSpan>[];
   int lastIndex = 0;
 
+  void addPlainWithGlyphs(String segment) {
+    if (segment.isEmpty) return;
+    final icons = _LeafGardenScreenState._customSvgIcons;
+    final buf = StringBuffer();
+    final size = (baseStyle.fontSize ?? 16) * 1.15;
+
+    for (final code in segment.runes) {
+      if (code >= 0xE000 && code < 0xE000 + icons.length) {
+        if (buf.isNotEmpty) {
+          spans.add(TextSpan(text: buf.toString(), style: baseStyle));
+          buf.clear();
+        }
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 1),
+              child: SvgPicture.asset(
+                icons[code - 0xE000],
+                width: size,
+                height: size,
+                colorFilter: ColorFilter.mode(tagColor, BlendMode.srcIn),
+              ),
+            ),
+          ),
+        );
+      } else {
+        buf.writeCharCode(code);
+      }
+    }
+    if (buf.isNotEmpty) {
+      spans.add(TextSpan(text: buf.toString(), style: baseStyle));
+    }
+  }
+
   for (final m in combinedRegex.allMatches(line)) {
     if (m.start > lastIndex) {
-      spans.add(TextSpan(
-        text: line.substring(lastIndex, m.start),
-        style: baseStyle,
-      ));
+      addPlainWithGlyphs(line.substring(lastIndex, m.start));
     }
 
     if (m.group(1) != null && m.group(2) != null) {
@@ -503,16 +540,30 @@ TextSpan buildTextWithTagsSpan(
               onTap == null ? null : (TapGestureRecognizer()..onTap = onTap),
         ),
       );
+    } else if (m.group(7) != null) {
+      final iconName = m.group(7)!;
+      final iconSize = (baseStyle.fontSize ?? 16) * 1.15;
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: SvgPicture.asset(
+              'assets/svg/$iconName.svg',
+              width: iconSize,
+              height: iconSize,
+              colorFilter: ColorFilter.mode(tagColor, BlendMode.srcIn),
+            ),
+          ),
+        ),
+      );
     }
 
     lastIndex = m.end;
   }
 
   if (lastIndex < line.length) {
-    spans.add(TextSpan(
-      text: line.substring(lastIndex),
-      style: baseStyle,
-    ));
+    addPlainWithGlyphs(line.substring(lastIndex));
   }
 
   return TextSpan(children: spans, style: baseStyle);
@@ -1363,7 +1414,6 @@ class LeafGardenScreen extends StatefulWidget {
 }
 
 class _LeafGardenScreenState extends State<LeafGardenScreen> {
-
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _mainSearchFocusNode = FocusNode();
   int _gardenSelectedIndex = -1;
@@ -1374,12 +1424,98 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
   final ScrollController _gardenScrollCtrl = ScrollController();
   final ScrollController _readerScrollCtrl = ScrollController();
   final TextEditingController _titleCtrl = TextEditingController();
-  final TextEditingController _bodyCtrl = TextEditingController();
-  final List<TextEditingController> _chunkCtrls = [];
+  final _SvgRichTextController _bodyCtrl =
+      _SvgRichTextController(svgPaths: _customSvgIcons);
+  final List<_SvgRichTextController> _chunkCtrls = [];
+
   int _activeChunkIdx = 0;
   VoidCallback _syncChunksToBody = () {};
   bool _isReaderDrawerOpen = false;
   int _readerDrawerTab = 0;
+
+
+  static const List<String> _customSvgIcons = [
+    'assets/svg/bicycle.svg',
+    'assets/svg/book-open-text.svg',
+    'assets/svg/broom.svg',
+    'assets/svg/calendar-check.svg',
+    'assets/svg/chats-circle.svg',
+    'assets/svg/cloud-arrow-down.svg',
+    'assets/svg/coffee.svg',
+    'assets/svg/copy.svg',
+    'assets/svg/cursor-click.svg',
+    'assets/svg/ghost.svg',
+  ];
+
+  Widget _buildNoteIconWidget(String rawIcon,
+      {required double size, required Color color}) {
+    if (rawIcon.startsWith('svg:')) {
+      final assetPath = rawIcon.substring(4);
+      return SvgPicture.asset(
+        assetPath,
+        width: size,
+        height: size,
+        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+      );
+    }
+    return Text(
+      rawIcon,
+      style: TextStyle(
+        fontSize: size,
+        color: color,
+        height: 1.15,
+      ),
+    );
+  }
+
+  Widget _buildLinkAwareContextMenu(
+    BuildContext context,
+    EditableTextState editableTextState,
+    String sourceLine,
+  ) {
+    final items = List<ContextMenuButtonItem>.of(
+      editableTextState.contextMenuButtonItems,
+    );
+
+    final sel = editableTextState.textEditingValue.selection;
+    final selectedText = sel.isValid && !sel.isCollapsed
+        ? editableTextState.textEditingValue.text.substring(sel.start, sel.end)
+        : '';
+
+    String? foundUrl;
+    final urlRegex = RegExp(r'https?://[^\s)\]]+');
+
+    if (selectedText.isNotEmpty) {
+      foundUrl = urlRegex.firstMatch(selectedText)?.group(0);
+    }
+    if (foundUrl == null) {
+      final mdMatch = RegExp(r'\[([^\]]+)\]\((https?://[^\s)]+)\)')
+          .firstMatch(sourceLine);
+      foundUrl =
+          mdMatch?.group(2) ?? urlRegex.firstMatch(sourceLine)?.group(0);
+    }
+
+    if (foundUrl != null) {
+      final urlToCopy = foundUrl;
+      items.insert(
+        0,
+        ContextMenuButtonItem(
+          label: 'Копировать ссылку',
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: urlToCopy));
+            ContextMenuController.removeAny();
+            playSound('audio-volume-change');
+          },
+        ),
+      );
+    }
+
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: editableTextState.contextMenuAnchors,
+      buttonItems: items,
+    );
+  }
+
 
   void _adjustTableCellNumber({
     required int tableOccurrence,
@@ -1506,33 +1642,28 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
   double _fontScale = 1.0;
   double _gardenScale = 1.0;
 
-  void _changeFontScale(double delta) {
+  void _setUnifiedScale(double nextScale) {
+    final clamped =
+        ((nextScale.clamp(1.0, 1.70)) * 100).round() / 100;
+    if (clamped == _fontScale && clamped == _gardenScale) return;
     setState(() {
-      _fontScale = (_fontScale + delta).clamp(0.8, 1.45);
+      _fontScale = clamped;
+      _gardenScale = clamped;
     });
     playSound('audio-volume-change');
     _saveData();
   }
 
-  void _changeGardenScale(double delta) {
-    setState(() {
-      _gardenScale =
-          ((_gardenScale + delta).clamp(1.0, 1.50) * 100).round() / 100;
-    });
-    playSound('audio-volume-change');
-    _saveData();
-  }
+  void _changeFontScale(double delta) => _setUnifiedScale(_fontScale + delta);
+
+  void _changeGardenScale(double delta) => _setUnifiedScale(_gardenScale + delta);
 
   void _handleCtrlWheel(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     if (!HardwareKeyboard.instance.isControlPressed) return;
     final dy = event.scrollDelta.dy;
     if (dy == 0) return;
-    if (_activeNote == null) {
-      _changeGardenScale(dy < 0 ? 0.10 : -0.10);
-    } else {
-      _changeFontScale(dy < 0 ? 0.05 : -0.05);
-    }
+    _setUnifiedScale(_fontScale + (dy < 0 ? 0.05 : -0.05));
   }
 
 
@@ -1563,9 +1694,20 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
 
   List<LeafNote> get _visibleNotes {
-    final q = _searchQuery.trim().toLowerCase();
+    final rawQ = _searchQuery.trim();
+    final globalMatch = RegExp(
+      r'^(?:global|глобал)(?:\s+(.*))?$',
+      caseSensitive: false,
+    ).firstMatch(rawQ);
+    final isGlobalOverride = globalMatch != null;
+    final q = (isGlobalOverride ? (globalMatch.group(1) ?? '') : rawQ)
+        .trim()
+        .toLowerCase();
+
     return _notes.where((note) {
-      if (_selectedCategory != 'Все' && note.category != _selectedCategory) {
+      if (!isGlobalOverride &&
+          _selectedCategory != 'Все' &&
+          note.category != _selectedCategory) {
         return false;
       }
       if (_selectedTag != null && !note.tags.contains(_selectedTag)) {
@@ -1586,7 +1728,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         if (a.isPinned != b.isPinned) {
           return a.isPinned ? -1 : 1;
         }
-        return 0;
+        return b.updatedAt.compareTo(a.updatedAt);
       });
   }
 
@@ -1600,8 +1742,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     playSound('audio-volume-change');
     _saveData();
   }
-
-
 
   void _selectTagFilter(String? tag) {
     setState(() {
@@ -1618,6 +1758,8 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     });
     playSound('audio-volume-change');
   }
+
+
 
   bool _isAltToolbarHintVisible = false;
   bool _isQuickSearchOpen = false;
@@ -1643,7 +1785,10 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
     final route = ModalRoute.of(context);
     final isModalDialogOpen = route != null && !route.isCurrent;
-    if (isModalDialogOpen && !_isQuickSearchOpen && !_isSketchBoardOpen) {
+    if (isModalDialogOpen &&
+        !_isQuickSearchOpen &&
+        !_isSketchBoardOpen &&
+        !_isSettingsModalOpen) {
       return false;
     }
 
@@ -1668,6 +1813,17 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         alt &&
         !shift &&
         event is KeyDownEvent &&
+        event.physicalKey == PhysicalKeyboardKey.keyP &&
+        !_isQuickSearchOpen &&
+        !_isSketchBoardOpen) {
+      _showSettingsModal();
+      return true;
+    }
+
+    if (!ctrl &&
+        alt &&
+        !shift &&
+        event is KeyDownEvent &&
         event.physicalKey == PhysicalKeyboardKey.slash) {
       if (_isEditing && _activeNote != null) {
         _toggleInlineTag();
@@ -1675,7 +1831,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       }
       return false;
     }
-
 
     if (alt &&
         !ctrl &&
@@ -1824,7 +1979,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
             !_isSketchBoardOpen &&
             !_isShortcutsHelpOpen) {
           final pinned = _notes.where((n) => n.isPinned).toList();
-          if (pinned.length >= 2) {
+          if (pinned.isNotEmpty) {
             FocusManager.instance.primaryFocus?.unfocus();
             final curIdx = _activeNote == null
                 ? -1
@@ -1834,6 +1989,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
             return true;
           }
         }
+
         
         
         if (event.physicalKey == PhysicalKeyboardKey.arrowDown) {
@@ -2121,16 +2277,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       return true;
     }
 
-    if (ctrl &&
-        event.physicalKey == PhysicalKeyboardKey.keyQ &&
-        !_isQuickSearchOpen &&
-        !_isSketchBoardOpen) {
-      if (_isEditing) {
-        _saveActiveNote();
-      }
-      _windowChannel.invokeMethod('hideToTray');
-      return true;
-    }
 
 
     if (ctrl &&
@@ -2206,7 +2352,19 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
           }
           if (raw['fontScale'] is num) {
             setState(() => _fontScale = (raw['fontScale'] as num).toDouble());
-          }        
+          }
+          if (raw['enableWinF11TrayHotkey'] is bool) {
+            final enabled = raw['enableWinF11TrayHotkey'] as bool;
+            setState(() => _enableWinF11TrayHotkey = enabled);
+            if (enabled) {
+              try {
+                await _windowChannel.invokeMethod(
+                  'setGlobalTrayHotkey',
+                  {'enabled': true},
+                );
+              } catch (_) {}
+            }
+          }
         }
       } else {
         setState(() {
@@ -2226,6 +2384,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     } catch (_) {}
   }
 
+
   Future<void> _saveData() async {
     try {
       final f = File(_storagePath);
@@ -2234,10 +2393,11 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         'categories': _categories,
         'atmosphereIndex': _atmosphereIndex,
         'fontScale': _fontScale,
+        'enableWinF11TrayHotkey': _enableWinF11TrayHotkey,
       }));
-
     } catch (_) {}
   }
+
 
 
   void _showStatusSnack(String message, {Color? accent}) {
@@ -2730,6 +2890,10 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
   void _showGlobalCommandSearch() {
     if (_isQuickSearchOpen) return;
+    if (_isEditing && _activeNote != null) {
+      _syncChunksToBody();
+      _saveActiveNote();
+    }
     _isQuickSearchOpen = true;
     String query = '';
     String catFilter = _selectedCategory;
@@ -2760,11 +2924,24 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       pageBuilder: (ctx, _, __) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            final q = query.trim().toLowerCase();
+            final rawQ = query.trim();
+            final globalMatch = RegExp(
+              r'^global(?:\s+(.*))?$',
+              caseSensitive: false,
+            ).firstMatch(rawQ);
+            final isGlobalOverride = globalMatch != null;
+            final effectiveCat = isGlobalOverride ? 'Все' : catFilter;
+            final q = (isGlobalOverride
+                    ? (globalMatch.group(1) ?? '')
+                    : rawQ)
+                .trim()
+                .toLowerCase();
             final allCats = ['Все', ..._categories];
 
-             final results = _notes.where((n) {
-              if (catFilter != 'Все' && n.category != catFilter) return false;
+            final results = _notes.where((n) {
+              if (effectiveCat != 'Все' && n.category != effectiveCat) {
+                return false;
+              }
               if (q.isEmpty) return true;
               return n.title.toLowerCase().contains(q) ||
                   n.plainPreview.toLowerCase().contains(q) ||
@@ -2808,97 +2985,98 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                         ),
                       ),
                     ),
-
-                      Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 960),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(44, 48, 44, 36),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      'NANLEAF  ·  ГЛОБАЛЬНЫЙ ПОИСК',
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 960),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(44, 48, 44, 36),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    'NANLEAF  ·  ГЛОБАЛЬНЫЙ ПОИСК',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      letterSpacing: 2.2,
+                                      fontWeight: FontWeight.w700,
+                                      color: _atm.leafTint.withOpacity(0.9),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    '↑↓ / TAB — выбор   ·   ENTER — открыть   ·   ESC — выход',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: _atm.textDim.withOpacity(0.65),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  IconButton(
+                                    tooltip: 'Закрыть',
+                                    constraints: const BoxConstraints(),
+                                    padding: const EdgeInsets.all(4),
+                                    icon: Icon(Icons.close_rounded,
+                                        size: 22, color: _atm.textDim),
+                                    onPressed: () => Navigator.of(ctx).pop(),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 22),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      autofocus: true,
+                                      onChanged: (val) => setModalState(() {
+                                        query = val;
+                                        selectedIndex = 0;
+                                      }),
+                                      onSubmitted: (_) {
+                                        if (results.isNotEmpty) {
+                                          final target =
+                                              results[selectedIndex];
+                                          Navigator.of(ctx).pop();
+                                          _openNote(target, edit: false);
+                                        }
+                                      },
                                       style: TextStyle(
-                                        fontSize: 11,
-                                        letterSpacing: 2.2,
-                                        fontWeight: FontWeight.w700,
-                                        color: _atm.leafTint.withOpacity(0.9),
+                                        fontSize: 32,
+                                        fontWeight: FontWeight.w300,
+                                        letterSpacing: -0.5,
+                                        color: _atm.textMain,
                                       ),
-                                    ),
-                                    const Spacer(),
-                                    Text(
-                                      '↑↓ / TAB — выбор   ·   ENTER — открыть   ·   ESC — выход',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: _atm.textDim.withOpacity(0.65),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 14),
-                                    IconButton(
-                                      tooltip: 'Закрыть',
-                                      constraints: const BoxConstraints(),
-                                      padding: const EdgeInsets.all(4),
-                                      icon: Icon(Icons.close_rounded,
-                                          size: 22, color: _atm.textDim),
-                                      onPressed: () => Navigator.of(ctx).pop(),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 22),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Expanded(
-                                      child: TextField(
-                                        autofocus: true,
-                                        onChanged: (val) => setModalState(() {
-                                          query = val;
-                                          selectedIndex = 0;
-                                        }),
-                                        onSubmitted: (_) {
-                                          if (results.isNotEmpty) {
-                                            final target =
-                                                results[selectedIndex];
-                                            Navigator.of(ctx).pop();
-                                            _openNote(target, edit: false);
-                                          }
-                                        },
-                                        style: TextStyle(
-                                          fontSize: 32,
+                                      decoration: InputDecoration(
+                                        hintText:
+                                            'Запрос (или global ... по всем)...',
+                                        hintStyle: TextStyle(
+                                          fontSize: 30,
                                           fontWeight: FontWeight.w300,
-                                          letterSpacing: -0.5,
-                                          color: _atm.textMain,
+                                          color:
+                                              _atm.textDim.withOpacity(0.38),
                                         ),
-                                        decoration: InputDecoration(
-                                          hintText: 'Начните вводить запрос...',
-                                          hintStyle: TextStyle(
-                                            fontSize: 30,
-                                            fontWeight: FontWeight.w300,
-                                            color:
-                                                _atm.textDim.withOpacity(0.38),
-                                          ),
-                                          border: InputBorder.none,
-                                          isDense: true,
-                                          contentPadding: EdgeInsets.zero,
-                                        ),
+                                        border: InputBorder.none,
+                                        isDense: true,
+                                        contentPadding: EdgeInsets.zero,
                                       ),
                                     ),
-                                    Padding(
-                                      padding: const EdgeInsets.only(bottom: 6),
-                                      child: Text(
-                                        '${results.length} ${_pluralLeaves(results.length)}',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          color: _atm.leafTint,
-                                        ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 6),
+                                    child: Text(
+                                      '${results.length} ${_pluralLeaves(results.length)}',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: _atm.leafTint,
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
+                              ),
+
                                 const SizedBox(height: 14),
                                 Container(
                                   height: 1.4,
@@ -3132,8 +3310,11 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                     borderRadius: BorderRadius.circular(2),
                                   ),
                                 ),
-                                Text(note.emoji,
-                                    style: const TextStyle(fontSize: 20)),
+                                _buildNoteIconWidget(
+                                  note.emoji,
+                                  size: 20,
+                                  color: accent,
+                                ),
                                 const SizedBox(width: 14),
                                 Expanded(
                                   child: Column(
@@ -3392,8 +3573,11 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                       children: [
                         Row(
                           children: [
-                            Text(note.emoji,
-                                style: const TextStyle(fontSize: 16)),
+                            _buildNoteIconWidget(
+                              note.emoji,
+                              size: 16,
+                              color: accent,
+                            ),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -3409,6 +3593,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                             ),
                           ],
                         ),
+
                         const SizedBox(height: 8),
                         Text(
                           note.title.isEmpty ? 'Без названия' : note.title,
@@ -3873,6 +4058,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
 
   void _openNote(LeafNote note, {bool edit = false}) {
     setState(() {
+      _gardenSelectedIndex = -1;
       _activeNote = note;
       _titleCtrl.text = note.title;
       _bodyCtrl.text = note.body;
@@ -3880,6 +4066,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     });
     playSound('audio-volume-change');
   }
+
 
   void _openNoteByTitleFragment(String fragment) {
     final needle = fragment.trim().toLowerCase();
@@ -4282,85 +4469,190 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        SizedBox(
-                          height: 220,
-                          child: FocusTraversalGroup(
-                            policy: OrderedTraversalPolicy(),
-                            child: GridView.builder(
-                              itemCount: quickEmojis.length,
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 7,
-                                mainAxisSpacing: 8,
-                                crossAxisSpacing: 8,
-                              ),
-                              itemBuilder: (_, idx) {
-                                final e = quickEmojis[idx];
-                                void selectEmoji() {
-                                  setState(() => note.emoji = e);
-                                  _saveData();
-                                  playSound('audio-volume-change');
-                                  Navigator.pop(ctx);
-                                }
+                        FocusTraversalGroup(
+                          policy: OrderedTraversalPolicy(),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                height: 185,
+                                child: GridView.builder(
+                                  itemCount: quickEmojis.length,
+                                  gridDelegate:
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 7,
+                                    mainAxisSpacing: 8,
+                                    crossAxisSpacing: 8,
+                                  ),
+                                  itemBuilder: (_, idx) {
+                                    final e = quickEmojis[idx];
+                                    void selectEmoji() {
+                                      setState(() => note.emoji = e);
+                                      _saveData();
+                                      playSound('audio-volume-change');
+                                      Navigator.pop(ctx);
+                                    }
 
-                                return FocusableActionDetector(
-                                  autofocus: idx == 0,
-                                  shortcuts: const <ShortcutActivator, Intent>{
-                                    SingleActivator(LogicalKeyboardKey.enter):
-                                        ActivateIntent(),
-                                    SingleActivator(
+                                    return FocusableActionDetector(
+                                      autofocus: idx == 0,
+                                      shortcuts:
+                                          const <ShortcutActivator, Intent>{
+                                        SingleActivator(
+                                            LogicalKeyboardKey.enter):
+                                            ActivateIntent(),
+                                        SingleActivator(
                                             LogicalKeyboardKey.numpadEnter):
-                                        ActivateIntent(),
-                                    SingleActivator(LogicalKeyboardKey.space):
-                                        ActivateIntent(),
-                                  },
-                                  actions: <Type, Action<Intent>>{
-                                    ActivateIntent:
-                                        CallbackAction<ActivateIntent>(
-                                      onInvoke: (_) {
-                                        selectEmoji();
-                                        return null;
+                                            ActivateIntent(),
+                                        SingleActivator(
+                                            LogicalKeyboardKey.space):
+                                            ActivateIntent(),
                                       },
-                                    ),
-                                  },
-                                  child: Builder(
-                                    builder: (itemCtx) {
-                                      final hasFocus =
-                                          Focus.of(itemCtx).hasFocus;
-                                      return InkWell(
-                                        borderRadius: BorderRadius.circular(9),
-                                        onTap: selectEmoji,
-                                        child: DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            color: hasFocus
-                                                ? accent.withOpacity(0.24)
-                                                : _atm.surfaceHigh,
+                                      actions: <Type, Action<Intent>>{
+                                        ActivateIntent:
+                                            CallbackAction<ActivateIntent>(
+                                          onInvoke: (_) {
+                                            selectEmoji();
+                                            return null;
+                                          },
+                                        ),
+                                      },
+                                      child: Builder(
+                                        builder: (itemCtx) {
+                                          final hasFocus =
+                                              Focus.of(itemCtx).hasFocus;
+                                          return InkWell(
                                             borderRadius:
                                                 BorderRadius.circular(9),
-                                            border: Border.all(
-                                              color: hasFocus
-                                                  ? accent
-                                                  : accent.withOpacity(0.16),
-                                              width: hasFocus ? 1.8 : 0.8,
+                                            onTap: selectEmoji,
+                                            child: DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                color: hasFocus
+                                                    ? accent.withOpacity(0.24)
+                                                    : _atm.surfaceHigh,
+                                                borderRadius:
+                                                    BorderRadius.circular(9),
+                                                border: Border.all(
+                                                  color: hasFocus
+                                                      ? accent
+                                                      : accent
+                                                          .withOpacity(0.16),
+                                                  width: hasFocus ? 1.8 : 0.8,
+                                                ),
+                                              ),
+                                              child: Center(
+                                                child: Text(
+                                                  e,
+                                                  style: TextStyle(
+                                                    fontSize: 18.5,
+                                                    color: _atm.textMain,
+                                                    height: 1.15,
+                                                  ),
+                                                ),
+                                              ),
                                             ),
-                                          ),
-                                          child: Center(
-                                            child: Text(
-                                              e,
-                                              style: TextStyle(
-                                                fontSize: 18.5,
-                                                color: _atm.textMain,
-                                                height: 1.15,
+                                          );
+                                        },
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Divider(
+                                height: 1,
+                                color: _atm.hairline.withOpacity(0.12),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                'SVG-значки',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: _atm.textDim,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              GridView.builder(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                itemCount: _customSvgIcons.length,
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 7,
+                                  mainAxisSpacing: 8,
+                                  crossAxisSpacing: 8,
+                                ),
+                                itemBuilder: (_, idx) {
+                                  final svgPath = _customSvgIcons[idx];
+                                  void selectSvg() {
+                                    setState(() => note.emoji = 'svg:$svgPath');
+                                    _saveData();
+                                    playSound('audio-volume-change');
+                                    Navigator.pop(ctx);
+                                  }
+
+                                  return FocusableActionDetector(
+                                    shortcuts:
+                                        const <ShortcutActivator, Intent>{
+                                      SingleActivator(LogicalKeyboardKey.enter):
+                                          ActivateIntent(),
+                                      SingleActivator(
+                                          LogicalKeyboardKey.numpadEnter):
+                                          ActivateIntent(),
+                                      SingleActivator(LogicalKeyboardKey.space):
+                                          ActivateIntent(),
+                                    },
+                                    actions: <Type, Action<Intent>>{
+                                      ActivateIntent:
+                                          CallbackAction<ActivateIntent>(
+                                        onInvoke: (_) {
+                                          selectSvg();
+                                          return null;
+                                        },
+                                      ),
+                                    },
+                                     child: Builder(
+                                      builder: (itemCtx) {
+                                        final hasFocus =
+                                            Focus.of(itemCtx).hasFocus;
+                                        return InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(9),
+                                          onTap: selectSvg,
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              color: hasFocus
+                                                  ? accent.withOpacity(0.24)
+                                                  : _atm.surfaceHigh,
+                                              borderRadius:
+                                                  BorderRadius.circular(9),
+                                              border: Border.all(
+                                                color: hasFocus
+                                                    ? accent
+                                                    : accent.withOpacity(0.16),
+                                                width: hasFocus ? 1.8 : 0.8,
+                                              ),
+                                            ),
+                                            child: Center(
+                                              child: SvgPicture.asset(
+                                                svgPath,
+                                                width: 19,
+                                                height: 19,
+                                                colorFilter: ColorFilter.mode(
+                                                  accent,
+                                                  BlendMode.srcIn,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                );
-                              },
-                            ),
+                                        );
+                                      },
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -4510,7 +4802,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                       ),
                       const SizedBox(height: 14),
                       SizedBox(
-                        height: 230,
+                        height: 190,
                         child: MouseRegion(
                           cursor: SystemMouseCursors.click,
                           child: GridView.builder(
@@ -4556,6 +4848,66 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      Divider(
+                        height: 1,
+                        color: _atm.hairline.withOpacity(0.12),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'SVG-значки',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _atm.textDim,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: _customSvgIcons.length,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 8,
+                            mainAxisSpacing: 8,
+                            crossAxisSpacing: 8,
+                          ),
+                          itemBuilder: (_, idx) {
+                            final svgPath = _customSvgIcons[idx];
+                            return GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                _insertEmoji(String.fromCharCode(0xE000 + idx));
+                              },
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: _atm.surfaceHigh,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: accent.withOpacity(0.16),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Center(
+                                  child: SvgPicture.asset(
+                                    svgPath,
+                                    width: 19,
+                                    height: 19,
+                                    colorFilter: ColorFilter.mode(
+                                      accent,
+                                      BlendMode.srcIn,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -4566,7 +4918,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       ),
     );
   }
-
 
 
 
@@ -5062,55 +5413,24 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     if (!file.existsSync()) return;
     final isSvg = path.toLowerCase().endsWith('.svg');
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: _atm.surface,
-        insetPadding: const EdgeInsets.all(24),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(color: _atm.leafTint.withOpacity(0.35)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 10, 8),
-              child: Row(
-                children: [
-                  Icon(Icons.image_outlined, size: 18, color: _atm.leafTint),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      alt.isEmpty ? path.split('/').last : alt,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w500,
-                        color: _atm.textMain,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Закрыть',
-                    onPressed: () => Navigator.pop(ctx),
-                    icon: Icon(Icons.close_rounded, color: _atm.textDim),
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: ClipRRect(
-                borderRadius:
-                    const BorderRadius.vertical(bottom: Radius.circular(22)),
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.click,
+      barrierColor: Colors.black.withOpacity(0.84),
+      builder: (ctx) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.pop(ctx),
+              child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 6.0,
+                boundaryMargin: const EdgeInsets.all(160),
+                child: Center(
                   child: GestureDetector(
-                    onTap: () => Navigator.pop(ctx),
-                    child: InteractiveViewer(
-                      minScale: 0.5,
-                      maxScale: 5.0,
+                    onTap: () {},
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
                       child: isSvg
                           ? SvgPicture.file(file, fit: BoxFit.contain)
                           : Image.file(file, fit: BoxFit.contain),
@@ -5119,8 +5439,22 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+          Positioned(
+            top: 20,
+            right: 24,
+            child: Material(
+              color: Colors.black54,
+              shape: const CircleBorder(),
+              child: IconButton(
+                tooltip: 'Закрыть (Esc)',
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close_rounded,
+                    color: Colors.white, size: 22),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -6307,8 +6641,11 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                       ),
                       child: Row(
                         children: [
-                          Text(pinned.emoji,
-                              style: const TextStyle(fontSize: 13.5)),
+                          _buildNoteIconWidget(
+                            pinned.emoji,
+                            size: 14,
+                            color: accent,
+                          ),
                           const SizedBox(width: 7),
                           Expanded(
                             child: Text(
@@ -6334,6 +6671,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
               ),
             ),
           ],
+
                    const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -6727,8 +7065,11 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                       children: [
                         Row(
                           children: [
-                            Text(note.emoji,
-                                style: TextStyle(fontSize: 18.0 * s)),
+                            _buildNoteIconWidget(
+                              note.emoji,
+                              size: 18.0 * s,
+                              color: accent,
+                            ),
                             SizedBox(width: 8.0 * s),
                             Expanded(
                               child: Text(
@@ -6742,6 +7083,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                 ),
                               ),
                             ),
+
                             if (note.hasCode)
                               Container(
                                 padding: EdgeInsets.symmetric(
@@ -6899,11 +7241,17 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
     chunks.add(fullText.substring(lastEnd));
 
     while (_chunkCtrls.length < chunks.length) {
-      _chunkCtrls.add(TextEditingController());
+      _chunkCtrls.add(
+        _SvgRichTextController(
+          iconColor: accent,
+          svgPaths: _customSvgIcons,
+        ),
+      );
     }
     while (_chunkCtrls.length > chunks.length) {
       _chunkCtrls.removeLast().dispose();
     }
+
 
     void syncChunksToBody() {
       final sb = StringBuffer();
@@ -6925,6 +7273,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
       if (chunkCtrl.text != chunks[chunkIdx]) {
         chunkCtrl.text = chunks[chunkIdx];
       }
+
 
       children.add(
         TextField(
@@ -7027,6 +7376,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
             ),
           );
         } else if (m.group(2) != null) {
+
           final rawTable = m.group(2) ?? '';
           final rows = rawTable
               .split('\n')
@@ -7660,17 +8010,16 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                         color: _atm.surfaceHigh,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Text(
+                      child: _buildNoteIconWidget(
                         note.emoji,
-                        style: TextStyle(
-                          fontSize: 18,
-                          color: _atm.textMain,
-                        ),
+                        size: 18,
+                        color: accent,
                       ),
                     ),
                   ),
                 ),
               ),
+
               const SizedBox(width: 10),
               DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
@@ -8338,42 +8687,54 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               MouseRegion(
-                                cursor: SystemMouseCursors.click,
+                                cursor: SystemMouseCursors.zoomIn,
                                 child: GestureDetector(
                                   onTap: () => _showFullImagePreview(
                                       seg.content, seg.imageAlt),
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(14),
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxHeight: 420,
-                                        maxWidth: 760,
-                                      ),
-                                      child: imgFile.existsSync()
-                                          ? (isSvg
-                                              ? SvgPicture.file(
-                                                  imgFile,
-                                                  fit: BoxFit.scaleDown,
-                                                )
-                                              : Image.file(
-                                                  imgFile,
-                                                  fit: BoxFit.scaleDown,
-                                                ))
-                                          : Container(
-                                              padding: const EdgeInsets.all(16),
-                                              decoration: BoxDecoration(
-                                                color: _atm.codeBg,
-                                                borderRadius:
-                                                    BorderRadius.circular(14),
-                                              ),
-                                              child: Text(
-                                                'Файл не найден: ${seg.content}',
-                                                style: TextStyle(
-                                                    color: _atm.textDim),
-                                              ),
+                                  child: imgFile.existsSync()
+                                      ? Container(
+                                          decoration: BoxDecoration(
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                            border: Border.all(
+                                              color:
+                                                  _atm.hairline.withOpacity(0.14),
+                                              width: 1,
                                             ),
-                                    ),
-                                  ),
+                                          ),
+                                          child: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(13),
+                                            child: ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxHeight: 420,
+                                                maxWidth: 760,
+                                              ),
+                                              child: isSvg
+                                                  ? SvgPicture.file(
+                                                      imgFile,
+                                                      fit: BoxFit.scaleDown,
+                                                    )
+                                                  : Image.file(
+                                                      imgFile,
+                                                      fit: BoxFit.scaleDown,
+                                                    ),
+                                            ),
+                                          ),
+                                        )
+                                      : Container(
+                                          padding: const EdgeInsets.all(14),
+                                          decoration: BoxDecoration(
+                                            color: _atm.codeBg,
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                          ),
+                                          child: Text(
+                                            'Файл не найден: ${seg.content}',
+                                            style:
+                                                TextStyle(color: _atm.textDim),
+                                          ),
+                                        ),
                                 ),
                               ),
                               if (seg.imageAlt.isNotEmpty) ...[
@@ -8390,6 +8751,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                           ),
                         );
                       }
+
 
                       if (seg.isSketch) {
                         final sketch = SketchData.decode(seg.content);
@@ -8628,21 +8990,31 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                 ],
                                 if (text.isNotEmpty)
                                   Expanded(
-                                    child: SelectableText(
-                                      text,
-                                      style: TextStyle(
-                                        fontSize: 14.5,
-                                        height: 1.4,
-                                        fontWeight: isHeader
-                                            ? FontWeight.w600
-                                            : FontWeight.w400,
-                                        color: isHeader
-                                            ? accent
-                                            : _atm.textMain,
+                                    child: SelectableText.rich(
+                                      buildTextWithTagsSpan(
+                                        text,
+                                        TextStyle(
+                                          fontSize: 14.5,
+                                          height: 1.4,
+                                          fontWeight: isHeader
+                                              ? FontWeight.w600
+                                              : FontWeight.w400,
+                                          color: isHeader
+                                              ? accent
+                                              : _atm.textMain,
+                                        ),
+                                        accent,
+                                        _selectTagFilter,
+                                        onTitleLinkTap:
+                                            _openNoteByTitleFragment,
                                       ),
+                                      contextMenuBuilder: (ctx, state) =>
+                                          _buildLinkAwareContextMenu(
+                                              ctx, state, text),
                                     ),
                                   ),
                                 if (numMatch != null) ...[
+
                                   const SizedBox(width: 6),
                                   Column(
                                     mainAxisSize: MainAxisSize.min,
@@ -8680,6 +9052,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                             ),
                           );
                         }
+
 
 
                         return Container(
@@ -8914,7 +9287,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                               );
                             }
 
-                               // Маркированный список (- , * , • )
+                            // Маркированный список (- , * , • )
                             if (trimmed.startsWith('- ') ||
                                 trimmed.startsWith('* ') ||
                                 trimmed.startsWith('• ')) {
@@ -8957,6 +9330,9 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                           onTitleLinkTap:
                                               _openNoteByTitleFragment,
                                         ),
+                                        contextMenuBuilder: (ctx, state) =>
+                                            _buildLinkAwareContextMenu(
+                                                ctx, state, itemText),
                                       ),
                                     ),
                                   ],
@@ -9015,6 +9391,9 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                           onTitleLinkTap:
                                               _openNoteByTitleFragment,
                                         ),
+                                        contextMenuBuilder: (ctx, state) =>
+                                            _buildLinkAwareContextMenu(
+                                                ctx, state, itemText),
                                       ),
                                     ),
                                   ],
@@ -9042,12 +9421,16 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                   (clickedTag) => _selectTagFilter(clickedTag),
                                   onTitleLinkTap: _openNoteByTitleFragment,
                                 ),
+                                contextMenuBuilder: (ctx, state) =>
+                                    _buildLinkAwareContextMenu(
+                                        ctx, state, line),
                               ),
                             );
                           }).toList(),
                         ),
                       );
                     }
+
 
 
                     final isCopied = _copiedCodeBlock == seg.content;
@@ -9148,13 +9531,157 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
   }
 
 
+
+
   static const MethodChannel _windowChannel = MethodChannel('nan_leaf/window');
   bool _isWindowMaximized = false;
+  bool _enableWinF11TrayHotkey = false;
+  bool _isSettingsModalOpen = false;
+
+  void _showSettingsModal() {
+    if (_isSettingsModalOpen) {
+      Navigator.of(context, rootNavigator: true).maybePop();
+      return;
+    }
+    _isSettingsModalOpen = true;
+
+    final solidBg = Color.alphaBlend(
+      _atm.surfaceHigh,
+      _atm.bg.withAlpha(255),
+    );
+    final accent = _atm.leafTint;
+
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Dialog(
+          backgroundColor: solidBg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: BorderSide(color: accent.withOpacity(0.32), width: 1.2),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.settings_outlined, size: 20, color: accent),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Text(
+                          'Настройки NanLeaf',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                            color: _atm.textMain,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Закрыть (Esc / Alt + P)',
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: Icon(Icons.close_rounded,
+                            size: 20, color: _atm.textDim),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: _atm.surface.withOpacity(0.65),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: accent.withOpacity(0.20),
+                        width: 1,
+                      ),
+                    ),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        activeColor: accent,
+                        title: Text(
+                          'Сворачивать и раскрывать в трей по Win + F11',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w500,
+                            color: _atm.textMain,
+                          ),
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'В GNOME / Zorin OS / Ubuntu работает сразу. В KDE, XFCE и Mint назначьте Win + F11 на команду nanleaf --toggle-tray в настройках системы.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.4,
+                              color: _atm.textDim,
+                            ),
+                          ),
+                        ),
+
+
+                        value: _enableWinF11TrayHotkey,
+                        onChanged: (val) async {
+                          setState(() => _enableWinF11TrayHotkey = val);
+                          setModalState(() {});
+                          _saveData();
+                          try {
+                            await _windowChannel.invokeMethod(
+                              'setGlobalTrayHotkey',
+                              {'enabled': val},
+                            );
+                          } catch (_) {}
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton(
+                      autofocus: true,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        foregroundColor: _atm.bg,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text(
+                        'Готово',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ).whenComplete(() => _isSettingsModalOpen = false);
+  }
 
 
   void _showShortcutsHelpModal() {
     if (_isShortcutsHelpOpen) return;
     _isShortcutsHelpOpen = true;
+
 
     final hexBg =
         '#${_atm.leafTint.value.toRadixString(16).substring(2).padLeft(6, '0')}';
@@ -9296,9 +9823,11 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                 keyRow('Alt + ← / →', 'Соседний лист'),
                                 keyRow('Ctrl + / − / Колесо', 'Масштаб блоков / текста'),
                                 keyRow('Ctrl + Del', 'Удалить лист'),
-                                keyRow('Ctrl + Q / H', 'В трей / эта шпаргалка'),
+                                keyRow('Alt + P', 'Открыть / закрыть настройки'),
+                                keyRow('WIN + F11 / Ctrl + H', 'В трей / эта шпаргалка'),
                                 keyRow('Esc', 'Назад / закрыть окно'),
                               ],
+
                             ),
                           ),
                           const SizedBox(width: 28),
@@ -9320,6 +9849,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                 keyRow('Alt (удержать)', 'Панель редактора'),
                                 keyRow('Alt + /', '#тег (или на выделение)'),
                                 keyRow('Alt + F / ~текст~', 'Связь с другим листом'),
+                                keyRow('global / глобал', 'Поиск по всем категориям'),
                                 keyRow('Alt + M', 'Выбрать значок листа'),
                                 keyRow('Alt + ↑ / ↓', 'Сменить категорию (главная / лист)'),
                                 keyRow('Alt + Del', 'Удалить выбранную категорию'),
@@ -9330,6 +9860,7 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                 keyRow('▲ / ▼ в таблице', 'Счётчик чисел (просмотр)'),
                                 keyRow('1–8 / Ctrl+Z', 'Инструменты скетча'),
                               ],
+
 
                             ),
                           ),
@@ -9419,34 +9950,52 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                 ),
               ),
             ),
-            if (_activeNote != null) ...[
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  _activeNote!.title.isEmpty
-                      ? 'Новый лист'
-                      : _activeNote!.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: _atm.textDim,
+            const SizedBox(width: 8),
+            Tooltip(
+              message: 'Настройки приложения',
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: _showSettingsModal,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: _atm.leafTint.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.settings_outlined,
+                            size: 13.5, color: _atm.leafTint),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Настройки',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: _atm.leafTint,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-            ] else
-              const Spacer(),
+            ),
+            const Spacer(),
             _buildWindowControlButton(
               icon: Icons.south_east_rounded,
               iconSize: 15,
-              tooltip: 'Спрятать в трей (Ctrl + Q)',
+              tooltip: 'Спрятать в трей (Win + F11)',
               onTap: () {
                 if (_isEditing) _saveActiveNote();
                 _windowChannel.invokeMethod('hideToTray');
               },
             ),
+
+
             const SizedBox(width: 4),
             _buildWindowControlButton(
               icon: Icons.remove_rounded,
@@ -9555,94 +10104,131 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                 cursorColor: _atm.leafTint,
                 selectionColor: _atm.leafTint.withOpacity(0.25),
               ),
+              iconButtonTheme: _atm.name == 'Новогодняя сказка'
+                  ? const IconButtonThemeData(
+                      style: ButtonStyle(
+                        mouseCursor:
+                            WidgetStatePropertyAll(SystemMouseCursors.none),
+                      ),
+                    )
+                  : null,
+              filledButtonTheme: _atm.name == 'Новогодняя сказка'
+                  ? const FilledButtonThemeData(
+                      style: ButtonStyle(
+                        mouseCursor:
+                            WidgetStatePropertyAll(SystemMouseCursors.none),
+                      ),
+                    )
+                  : null,
+              textButtonTheme: _atm.name == 'Новогодняя сказка'
+                  ? const TextButtonThemeData(
+                      style: ButtonStyle(
+                        mouseCursor:
+                            WidgetStatePropertyAll(SystemMouseCursors.none),
+                      ),
+                    )
+                  : null,
             ),
             child: Scaffold(
               backgroundColor: _atm.bg,
               body: _wrapWithResizeEdges(
-                CustomPaint(
-                  painter: BotanicalCanvasPainter(tint: _atm.leafTint),
-                  child: SafeArea(
-                    child: Column(
-                      children: [
-                        _buildCustomWindowBar(),
-                        Expanded(
-                          child: LayoutBuilder(
-                            builder: (context, viewport) {
-                              final content = Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  if (showSidebar) _buildLeftStem(),
-                                  Expanded(
-                                    child: Padding(
-                                      padding: EdgeInsets.fromLTRB(
-                                        showSidebar ? 24 : 36,
-                                        20,
-                                        showSidebar ? 24 : 36,
-                                        18,
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          if (_activeNote == null) ...[
-                                            _buildFloatingSearchBar(),
-                                            const SizedBox(height: 18),
-                                            Expanded(child: _buildGardenGrid()),
-                                          ] else
-                                            Expanded(
-                                              child: Center(
-                                                child: ConstrainedBox(
-                                                  constraints: BoxConstraints(
-                                                    maxWidth: _isZenMode
-                                                        ? (_isReaderDrawerOpen &&
-                                                                !_isEditing
-                                                            ? 1440
-                                                            : 1160)
-                                                        : double.infinity,
-                                                  ),
-                                                  child: Row(                                           
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .stretch,
-                                                    children: [
-                                                      Expanded(
-                                                        child: MediaQuery(
-                                                          data: MediaQuery.of(
-                                                                  context)
-                                                              .copyWith(
-                                                            textScaler:
-                                                                TextScaler
-                                                                    .linear(
-                                                                        _fontScale),
-                                                          ),
-                                                          child:
-                                                              _buildLeafReaderAndEditor(),
-                                                        ),
+                MouseRegion(
+                  cursor: _atm.name == 'Новогодняя сказка'
+                      ? SystemMouseCursors.none
+                      : MouseCursor.defer,
+                  child: Stack(
+                    children: [
+                      if (_atm.name != 'Новогодняя сказка')
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter:
+                                BotanicalCanvasPainter(tint: _atm.leafTint),
+                          ),
+                        ),
+                      SafeArea(
+                        child: Column(
+                          children: [
+                            _buildCustomWindowBar(),
+                            Expanded(
+                              child: LayoutBuilder(
+                                builder: (context, viewport) {
+                                  final content = Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (showSidebar) _buildLeftStem(),
+                                      Expanded(
+                                        child: Padding(
+                                          padding: EdgeInsets.fromLTRB(
+                                            showSidebar ? 24 : 36,
+                                            20,
+                                            showSidebar ? 24 : 36,
+                                            18,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              if (_activeNote == null) ...[
+                                                _buildFloatingSearchBar(),
+                                                const SizedBox(height: 18),
+                                                Expanded(
+                                                    child: _buildGardenGrid()),
+                                              ] else
+                                                Expanded(
+                                                  child: Center(
+                                                    child: ConstrainedBox(
+                                                      constraints:
+                                                          BoxConstraints(
+                                                        maxWidth: _isZenMode
+                                                            ? (_isReaderDrawerOpen &&
+                                                                    !_isEditing
+                                                                ? 1440
+                                                                : 1160)
+                                                            : double.infinity,
                                                       ),
-                                                      if (_isReaderDrawerOpen &&
-                                                          !_isEditing &&
-                                                          _isZenMode &&
-                                                          screenWidth >= 900 &&
-                                                          _activeNote !=
-                                                              null) ...[
-                                                        const SizedBox(
-                                                            width: 14),
-                                                        _buildReaderSideDrawer(
-                                                            _activeNote!),
-                                                      ],
-
-                                                    ],
+                                                      child: Row(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .stretch,
+                                                        children: [
+                                                          Expanded(
+                                                            child: MediaQuery(
+                                                              data: MediaQuery
+                                                                      .of(context)
+                                                                  .copyWith(
+                                                                textScaler:
+                                                                    TextScaler
+                                                                        .linear(
+                                                                            _fontScale),
+                                                              ),
+                                                              child:
+                                                                  _buildLeafReaderAndEditor(),
+                                                            ),
+                                                          ),
+                                                          if (_isReaderDrawerOpen &&
+                                                              !_isEditing &&
+                                                              _isZenMode &&
+                                                              screenWidth >=
+                                                                  900 &&
+                                                              _activeNote !=
+                                                                  null) ...[
+                                                            const SizedBox(
+                                                                width: 14),
+                                                            _buildReaderSideDrawer(
+                                                                _activeNote!),
+                                                          ],
+                                                        ],
+                                                      ),
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                            ),
-                                        ],
+                                            ],
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ),
-                                ],
-                              );
-
+                                    ],
+                                  );
 
                               if (viewport.maxHeight < 380) {
                                 return SingleChildScrollView(
@@ -9656,14 +10242,21 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                       ],
                     ),
                   ),
-                ),
+                  if (_atm.name == 'Новогодняя сказка')
+                    Positioned.fill(
+                      child: _WinterHolidayBackdrop(accent: _atm.leafTint),
+                    ),
+                ],
               ),
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  ),
+);
+}
+
 
 
   Widget _wrapWithResizeEdges(Widget child) {
@@ -9729,6 +10322,700 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         ),
       ],
     );
+  }
+}
+
+
+
+
+
+
+class _CursorSparkle {
+  final Offset pos;
+  final double bornProgress;
+  final double radius;
+  final Color color;
+
+  const _CursorSparkle({
+    required this.pos,
+    required this.bornProgress,
+    required this.radius,
+    required this.color,
+  });
+}
+
+class _WinterHolidayBackdrop extends StatefulWidget {
+  final Color accent;
+  const _WinterHolidayBackdrop({required this.accent});
+
+  @override
+  State<_WinterHolidayBackdrop> createState() => _WinterHolidayBackdropState();
+}
+
+class _WinterHolidayBackdropState extends State<_WinterHolidayBackdrop>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final List<_SnowFlakeData> _flakes;
+  final ValueNotifier<Offset?> _cursorNotifier = ValueNotifier<Offset?>(null);
+  bool _isClickable = false;
+  DateTime _lastHitTest = DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 30),
+    )..repeat();
+
+    final rng = math.Random(2027);
+    _flakes = List.generate(12, (i) {
+      return _SnowFlakeData(
+        xRatio: rng.nextDouble(),
+        yOffset: rng.nextDouble(),
+        radius: 5.5 + rng.nextDouble() * 5.5,
+        speed: 0.4 + rng.nextDouble() * 0.55,
+        drift: 18.0 + rng.nextDouble() * 24.0,
+        phase: rng.nextDouble() * math.pi * 2,
+        opacity: 0.50 + rng.nextDouble() * 0.35,
+      );
+    });
+  }
+
+  void _updatePointer(Offset pos) {
+    _cursorNotifier.value = pos;
+
+    final now = DateTime.now();
+    if (now.difference(_lastHitTest).inMilliseconds < 45) return;
+    _lastHitTest = now;
+
+    SystemChannels.mouseCursor.invokeMethod<void>(
+      'activateSystemCursor',
+      const <String, dynamic>{'device': 1, 'kind': 'none'},
+    );
+
+    final hitResult = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      hitResult,
+      pos,
+      View.of(context).viewId,
+    );
+    bool foundClick = false;
+    for (final entry in hitResult.path) {
+      final target = entry.target;
+      if (target is RenderMouseRegion &&
+          target.cursor == SystemMouseCursors.click) {
+        foundClick = true;
+        break;
+      }
+    }
+    _isClickable = foundClick;
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _cursorNotifier.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerHover: (e) => _updatePointer(e.localPosition),
+      onPointerMove: (e) => _updatePointer(e.localPosition),
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_ctrl, _cursorNotifier]),
+          builder: (context, _) {
+            return CustomPaint(
+              painter: _WinterScenePainter(
+                progress: _ctrl.value,
+                flakes: _flakes,
+                accent: widget.accent,
+                cursorPos: _cursorNotifier.value,
+                isClickable: _isClickable,
+              ),
+              size: Size.infinite,
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+
+
+class _SnowFlakeData {
+  final double xRatio;
+  final double yOffset;
+  final double radius;
+  final double speed;
+  final double drift;
+  final double phase;
+  final double opacity;
+
+  const _SnowFlakeData({
+    required this.xRatio,
+    required this.yOffset,
+    required this.radius,
+    required this.speed,
+    required this.drift,
+    required this.phase,
+    required this.opacity,
+  });
+}
+
+class _WinterScenePainter extends CustomPainter {
+  final double progress;
+  final List<_SnowFlakeData> flakes;
+  final Color accent;
+  final Offset? cursorPos;
+  final bool isClickable;
+
+  const _WinterScenePainter({
+    required this.progress,
+    required this.flakes,
+    required this.accent,
+    required this.cursorPos,
+    this.isClickable = false,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    if (w <= 0 || h <= 0) return;
+
+
+
+    // 1. Дальний сугроб
+    final backDrift = Path()
+      ..moveTo(0, h)
+      ..lineTo(0, h - 54)
+      ..quadraticBezierTo(w * 0.24, h - 92, w * 0.52, h - 58)
+      ..quadraticBezierTo(w * 0.78, h - 26, w, h - 68)
+      ..lineTo(w, h)
+      ..close();
+    canvas.drawPath(
+      backDrift,
+      Paint()..color = const Color(0xFFDCE5EE).withOpacity(0.75),
+    );
+
+    // 2. Передний снежный сугроб
+    final frontDrift = Path()
+      ..moveTo(0, h)
+      ..lineTo(0, h - 32)
+      ..quadraticBezierTo(w * 0.30, h - 14, w * 0.62, h - 46)
+      ..quadraticBezierTo(w * 0.85, h - 68, w, h - 36)
+      ..lineTo(w, h)
+      ..close();
+    canvas.drawPath(
+      frontDrift,
+      Paint()..color = const Color(0xFFFFFFFF).withOpacity(0.92),
+    );
+
+    // 3. Дедушка Мороз слева от ёлки (с посохом и мешком подарков)
+    final dmX = w - 210;
+    final dmY = h - 34;
+
+    // Мешок с подарками за спиной
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(dmX - 24, dmY - 22),
+        width: 26,
+        height: 34,
+      ),
+      Paint()..color = const Color(0xFF96281B),
+    );
+    // Золотая завязка мешка
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(dmX - 21, dmY - 36),
+          width: 12,
+          height: 4,
+        ),
+        const Radius.circular(2),
+      ),
+      Paint()..color = const Color(0xFFF4B400),
+    );
+
+    // Красная шуба Деда Мороза
+    final coatPath = Path()
+      ..moveTo(dmX - 18, dmY)
+      ..lineTo(dmX + 18, dmY)
+      ..lineTo(dmX + 12, dmY - 52)
+      ..lineTo(dmX - 12, dmY - 52)
+      ..close();
+    canvas.drawPath(coatPath, Paint()..color = accent);
+
+    // Белая меховая оторочка по низу и центру шубы
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(dmX, dmY - 3),
+          width: 38,
+          height: 7,
+        ),
+        const Radius.circular(3.5),
+      ),
+      Paint()..color = const Color(0xFFFFFFFF),
+    );
+    canvas.drawRect(
+      Rect.fromCenter(
+        center: Offset(dmX, dmY - 26),
+        width: 5.5,
+        height: 44,
+      ),
+      Paint()..color = const Color(0xFFFFFFFF),
+    );
+
+    // Пояс
+    canvas.drawRect(
+      Rect.fromCenter(
+        center: Offset(dmX, dmY - 28),
+        width: 28,
+        height: 5,
+      ),
+      Paint()..color = const Color(0xFF2B3137),
+    );
+    canvas.drawRect(
+      Rect.fromCenter(
+        center: Offset(dmX, dmY - 28),
+        width: 7,
+        height: 6,
+      ),
+      Paint()..color = const Color(0xFFF4B400),
+    );
+
+    // Голова, румянец и глаза
+    canvas.drawCircle(
+      Offset(dmX, dmY - 62),
+      10.5,
+      Paint()..color = const Color(0xFFFAD7B8),
+    );
+    canvas.drawCircle(
+      Offset(dmX - 3.5, dmY - 64),
+      1.4,
+      Paint()..color = const Color(0xFF2B3137),
+    );
+    canvas.drawCircle(
+      Offset(dmX + 3.5, dmY - 64),
+      1.4,
+      Paint()..color = const Color(0xFF2B3137),
+    );
+    // Красный нос
+    canvas.drawCircle(
+      Offset(dmX, dmY - 61),
+      2.2,
+      Paint()..color = const Color(0xFFE74C3C),
+    );
+
+    // Пышная белая борода
+    final beardPath = Path()
+      ..moveTo(dmX - 11, dmY - 60)
+      ..quadraticBezierTo(dmX - 13, dmY - 40, dmX, dmY - 34)
+      ..quadraticBezierTo(dmX + 13, dmY - 40, dmX + 11, dmY - 60)
+      ..close();
+    canvas.drawPath(beardPath, Paint()..color = const Color(0xFFFFFFFF));
+
+    // Красная шапка Деда Мороза с белой опушкой и помпоном
+    final dmHat = Path()
+      ..moveTo(dmX - 11, dmY - 69)
+      ..lineTo(dmX + 11, dmY - 69)
+      ..lineTo(dmX - 4, dmY - 87)
+      ..close();
+    canvas.drawPath(dmHat, Paint()..color = accent);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(dmX, dmY - 69),
+          width: 24,
+          height: 6,
+        ),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0xFFFFFFFF),
+    );
+    canvas.drawCircle(
+      Offset(dmX - 5, dmY - 88),
+      3.5,
+      Paint()..color = const Color(0xFFFFFFFF),
+    );
+
+    // Волшебный посох в правой руке со звездой на вершине
+    final staffX = dmX + 21;
+    canvas.drawLine(
+      Offset(staffX, dmY),
+      Offset(staffX, dmY - 84),
+      Paint()
+        ..color = const Color(0xFF8D6E63)
+        ..strokeWidth = 3.0
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(
+      Offset(staffX, dmY - 86),
+      5.5,
+      Paint()..color = const Color(0xFFF4B400),
+    );
+    canvas.drawCircle(
+      Offset(staffX, dmY - 86),
+      9.0,
+      Paint()..color = const Color(0xFFF4B400).withOpacity(0.28),
+    );
+
+    // 4. Новогодняя ёлка справа от Деда Мороза
+    final treeBaseX = w - 135;
+    final treeBaseY = h - 36;
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(treeBaseX, treeBaseY - 6),
+          width: 12,
+          height: 18,
+        ),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0xFF6D4C41),
+    );
+
+    void drawTreeTier(double topY, double bottomY, double halfWidth, Color c) {
+      final path = Path()
+        ..moveTo(treeBaseX, topY)
+        ..lineTo(treeBaseX - halfWidth, bottomY)
+        ..quadraticBezierTo(
+            treeBaseX, bottomY + 6, treeBaseX + halfWidth, bottomY)
+        ..close();
+      canvas.drawPath(path, Paint()..color = c);
+    }
+
+    drawTreeTier(treeBaseY - 68, treeBaseY - 14, 42, const Color(0xFF236B48));
+    drawTreeTier(treeBaseY - 98, treeBaseY - 42, 33, const Color(0xFF2A7D55));
+    drawTreeTier(treeBaseY - 126, treeBaseY - 72, 23, const Color(0xFF339164));
+
+    final starCenter = Offset(treeBaseX, treeBaseY - 131);
+    canvas.drawCircle(
+      starCenter,
+      6.5,
+      Paint()..color = const Color(0xFFF4B400),
+    );
+
+    final ornaments = <Offset>[
+      Offset(treeBaseX - 14, treeBaseY - 30),
+      Offset(treeBaseX + 16, treeBaseY - 26),
+      Offset(treeBaseX - 6, treeBaseY - 54),
+      Offset(treeBaseX + 12, treeBaseY - 58),
+      Offset(treeBaseX - 8, treeBaseY - 82),
+      Offset(treeBaseX + 7, treeBaseY - 92),
+    ];
+    for (int i = 0; i < ornaments.length; i++) {
+      final color = i.isEven ? accent : const Color(0xFFF4B400);
+      canvas.drawCircle(ornaments[i], 3.4, Paint()..color = color);
+    }
+
+    // 5. Снеговик справа от ёлки
+    final smX = w - 68;
+    final smY = h - 30;
+    final snowBodyPaint = Paint()..color = const Color(0xFFFFFFFF);
+    final snowOutline = Paint()
+      ..color = const Color(0xFFCFD9E3)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+
+    canvas.drawCircle(Offset(smX, smY - 16), 20, snowBodyPaint);
+    canvas.drawCircle(Offset(smX, smY - 16), 20, snowOutline);
+
+    canvas.drawCircle(Offset(smX, smY - 45), 15, snowBodyPaint);
+    canvas.drawCircle(Offset(smX, smY - 45), 15, snowOutline);
+
+    canvas.drawCircle(Offset(smX, smY - 68), 11, snowBodyPaint);
+    canvas.drawCircle(Offset(smX, smY - 68), 11, snowOutline);
+
+    final darkPaint = Paint()..color = const Color(0xFF2B3137);
+    canvas.drawCircle(Offset(smX, smY - 49), 1.8, darkPaint);
+    canvas.drawCircle(Offset(smX, smY - 41), 1.8, darkPaint);
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(smX, smY - 57),
+          width: 21,
+          height: 5.5,
+        ),
+        const Radius.circular(3),
+      ),
+      Paint()..color = accent,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(smX + 4, smY - 56, 5, 13),
+        const Radius.circular(2.5),
+      ),
+      Paint()..color = accent,
+    );
+
+    canvas.drawCircle(Offset(smX - 3.8, smY - 70), 1.5, darkPaint);
+    canvas.drawCircle(Offset(smX + 3.8, smY - 70), 1.5, darkPaint);
+
+    final nose = Path()
+      ..moveTo(smX, smY - 67.5)
+      ..lineTo(smX - 9, smY - 65.5)
+      ..lineTo(smX, smY - 64.5)
+      ..close();
+    canvas.drawPath(nose, Paint()..color = const Color(0xFFE67E22));
+
+    final hat = Path()
+      ..moveTo(smX - 10, smY - 76)
+      ..lineTo(smX + 10, smY - 76)
+      ..lineTo(smX + 2, smY - 91)
+      ..close();
+    canvas.drawPath(hat, Paint()..color = accent);
+    canvas.drawCircle(Offset(smX + 2, smY - 92), 3.0, snowBodyPaint);
+
+    // 6. Падающие ажурные снежинки (12 шт., без пересоздания Paint в цикле)
+    final flakeOutlinePaint = Paint()
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round;
+    final flakeCorePaint = Paint()
+      ..strokeWidth = 1.1
+      ..strokeCap = StrokeCap.round;
+
+    void drawSnowflakeCrystal(
+        Offset center, double r, double angle, double alpha) {
+      flakeOutlinePaint.color =
+          const Color(0xFF7FA6C9).withOpacity(alpha * 0.65);
+      flakeCorePaint.color = const Color(0xFFFFFFFF).withOpacity(alpha);
+
+      for (int k = 0; k < 6; k++) {
+        final theta = angle + k * (math.pi / 3);
+        final dir = Offset(math.cos(theta), math.sin(theta));
+        final tip = center + dir * r;
+
+        canvas.drawLine(center, tip, flakeOutlinePaint);
+        canvas.drawLine(center, tip, flakeCorePaint);
+
+        final branchBase = center + dir * (r * 0.58);
+        final branchLen = r * 0.34;
+        for (final sign in [-1.0, 1.0]) {
+          final bAngle = theta + sign * (math.pi / 4);
+          final bEnd = branchBase +
+              Offset(math.cos(bAngle), math.sin(bAngle)) * branchLen;
+          canvas.drawLine(branchBase, bEnd, flakeOutlinePaint);
+          canvas.drawLine(branchBase, bEnd, flakeCorePaint);
+        }
+      }
+    }
+
+    for (final f in flakes) {
+      final t = (progress * f.speed + f.yOffset) % 1.0;
+      final y = t * (h + 30) - 15;
+      final sway = math.sin(t * math.pi * 4 + f.phase) * f.drift;
+      final x = (f.xRatio * w + sway) % w;
+      final spin =
+          progress * math.pi * 2 * (f.speed > 0.65 ? 1 : -1) + f.phase;
+
+      drawSnowflakeCrystal(Offset(x, y), f.radius, spin, f.opacity);
+    }
+
+    // 7. Крупный красный новогодний курсор (стрелка / новогодняя варежка)
+    if (cursorPos != null) {
+      final p = cursorPos!;
+      if (isClickable) {
+        // Новогодняя красная рука-указатель с белой меховой манжетой
+        final handPath = Path()
+          ..moveTo(p.dx, p.dy)
+          ..lineTo(p.dx, p.dy + 15)
+          ..lineTo(p.dx - 4.5, p.dy + 12)
+          ..quadraticBezierTo(
+              p.dx - 7.5, p.dy + 14.5, p.dx - 4.0, p.dy + 18.5)
+          ..lineTo(p.dx + 1.5, p.dy + 25.5)
+          ..lineTo(p.dx + 13.5, p.dy + 25.5)
+          ..lineTo(p.dx + 15.5, p.dy + 14.5)
+          ..quadraticBezierTo(
+              p.dx + 15.5, p.dy + 10.5, p.dx + 11.5, p.dy + 10.5)
+          ..lineTo(p.dx + 11.5, p.dy + 9.0)
+          ..quadraticBezierTo(
+              p.dx + 11.5, p.dy + 7.5, p.dx + 8.0, p.dy + 7.5)
+          ..lineTo(p.dx + 8.0, p.dy + 6.5)
+          ..quadraticBezierTo(p.dx + 8.0, p.dy + 5.0, p.dx + 4.8, p.dy + 5.0)
+          ..lineTo(p.dx + 4.8, p.dy)
+          ..quadraticBezierTo(p.dx + 2.4, p.dy - 1.5, p.dx, p.dy)
+          ..close();
+
+        canvas.drawPath(
+          handPath.shift(const Offset(1.5, 1.8)),
+          Paint()..color = Colors.black.withOpacity(0.24),
+        );
+        canvas.drawPath(handPath, Paint()..color = accent);
+        canvas.drawPath(
+          handPath,
+          Paint()
+            ..color = const Color(0xFFFFFFFF)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0
+            ..strokeJoin = StrokeJoin.round,
+        );
+        // Белая меховая манжета снизу
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(p.dx + 0.5, p.dy + 23.0, 14.0, 5.2),
+            const Radius.circular(2.6),
+          ),
+          Paint()..color = const Color(0xFFFFFFFF),
+        );
+      } else {
+        // Крупная красная новогодняя стрелка
+        final arrowPath = Path()
+          ..moveTo(p.dx, p.dy)
+          ..lineTo(p.dx, p.dy + 27)
+          ..lineTo(p.dx + 6.8, p.dy + 20.5)
+          ..lineTo(p.dx + 12.0, p.dy + 30.5)
+          ..lineTo(p.dx + 15.8, p.dy + 28.4)
+          ..lineTo(p.dx + 10.5, p.dy + 18.4)
+          ..lineTo(p.dx + 19.2, p.dy + 18.4)
+          ..close();
+
+        canvas.drawPath(
+          arrowPath.shift(const Offset(1.5, 1.8)),
+          Paint()..color = Colors.black.withOpacity(0.24),
+        );
+        canvas.drawPath(arrowPath, Paint()..color = accent);
+        canvas.drawPath(
+          arrowPath,
+          Paint()
+            ..color = const Color(0xFFFFFFFF)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0
+            ..strokeJoin = StrokeJoin.round,
+        );
+        // Белый помпончик на хвосте
+        canvas.drawCircle(
+          Offset(p.dx + 14.5, p.dy + 30.2),
+          3.2,
+          Paint()..color = const Color(0xFFFFFFFF),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WinterScenePainter oldDelegate) => true;
+}
+
+
+class _SvgRichTextController extends TextEditingController {
+  Color iconColor;
+  final List<String> svgPaths;
+
+  _SvgRichTextController({
+    super.text,
+    this.iconColor = const Color(0xFF4CAF50),
+    this.svgPaths = const [],
+  });
+
+  static String encodeToGlyphs(String raw, List<String> svgPaths) {
+    if (!raw.contains(':svg:') || svgPaths.isEmpty) return raw;
+    return raw.replaceAllMapped(RegExp(r':svg:([A-Za-z0-9_-]+):'), (m) {
+      final name = m.group(1)!;
+      final idx = svgPaths.indexWhere(
+        (p) => p.split('/').last.replaceAll('.svg', '') == name,
+      );
+      if (idx == -1) return m.group(0)!;
+      return String.fromCharCode(0xE000 + idx);
+    });
+  }
+
+  static String decodeFromGlyphs(String text, List<String> svgPaths) {
+    if (svgPaths.isEmpty) return text;
+    final sb = StringBuffer();
+    for (final code in text.runes) {
+      if (code >= 0xE000 && code < 0xE000 + svgPaths.length) {
+        final idx = code - 0xE000;
+        final name = svgPaths[idx].split('/').last.replaceAll('.svg', '');
+        sb.write(':svg:$name:');
+      } else {
+        sb.writeCharCode(code);
+      }
+    }
+    return sb.toString();
+  }
+
+  @override
+  set value(TextEditingValue newValue) {
+    if (newValue.text.contains(':svg:') && svgPaths.isNotEmpty) {
+      final converted = encodeToGlyphs(newValue.text, svgPaths);
+      if (converted != newValue.text) {
+        final diff = newValue.text.length - converted.length;
+        final nextOffset =
+            (newValue.selection.baseOffset - diff).clamp(0, converted.length);
+        super.value = TextEditingValue(
+          text: converted,
+          selection: TextSelection.collapsed(offset: nextOffset),
+        );
+        return;
+      }
+    }
+    super.value = newValue;
+  }
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final baseStyle = style ?? const TextStyle();
+    final raw = text;
+    bool hasGlyph = false;
+    for (final code in raw.runes) {
+      if (code >= 0xE000 && code < 0xE000 + svgPaths.length) {
+        hasGlyph = true;
+        break;
+      }
+    }
+    if (!hasGlyph) {
+      return TextSpan(style: baseStyle, text: raw);
+    }
+
+    final spans = <InlineSpan>[];
+    final buf = StringBuffer();
+    final size = (baseStyle.fontSize ?? 16) * 1.15;
+
+    for (final code in raw.runes) {
+      if (code >= 0xE000 && code < 0xE000 + svgPaths.length) {
+        if (buf.isNotEmpty) {
+          spans.add(TextSpan(text: buf.toString()));
+          buf.clear();
+        }
+        final assetPath = svgPaths[code - 0xE000];
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 1),
+              child: SvgPicture.asset(
+                assetPath,
+                width: size,
+                height: size,
+                colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
+              ),
+            ),
+          ),
+        );
+      } else {
+        buf.writeCharCode(code);
+      }
+    }
+
+    if (buf.isNotEmpty) {
+      spans.add(TextSpan(text: buf.toString()));
+    }
+
+    return TextSpan(style: baseStyle, children: spans);
   }
 }
 

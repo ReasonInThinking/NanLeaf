@@ -1,5 +1,7 @@
 #include "my_application.h"
 
+#include <gio/gio.h>
+#include <unistd.h>
 #include <flutter_linux/flutter_linux.h>
 #ifdef HAS_WEBKIT
 #include <webkit2/webkit2.h>
@@ -10,14 +12,101 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  GtkWindow* main_window;
+  bool is_hidden_to_tray;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+static void toggle_main_window_tray(MyApplication* app) {
+  if (!app || !GTK_IS_WINDOW(app->main_window)) return;
+  GtkWindow* win = app->main_window;
+  if (!app->is_hidden_to_tray && gtk_widget_get_visible(GTK_WIDGET(win))) {
+    app->is_hidden_to_tray = true;
+    gtk_window_set_skip_taskbar_hint(win, TRUE);
+    gtk_window_set_skip_pager_hint(win, TRUE);
+    gtk_widget_hide(GTK_WIDGET(win));
+  } else {
+    app->is_hidden_to_tray = false;
+    gtk_window_set_skip_taskbar_hint(win, FALSE);
+    gtk_window_set_skip_pager_hint(win, FALSE);
+    gtk_widget_show_all(GTK_WIDGET(win));
+    gtk_window_deiconify(win);
+    gtk_window_present_with_time(win, GDK_CURRENT_TIME);
+  }
+}
+
+static gchar* get_nanleaf_exec_command() {
+  const char* appimage = g_getenv("APPIMAGE");
+  if (appimage && appimage[0] != '\0') {
+    return g_strdup_printf("\"%s\" --toggle-tray", appimage);
+  }
+  char buf[4096] = {0};
+  ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+  if (len > 0) {
+    buf[len] = '\0';
+    return g_strdup_printf("\"%s\" --toggle-tray", buf);
+  }
+  return g_strdup("nanleaf --toggle-tray");
+}
+
+static void set_desktop_tray_shortcut(bool enable) {
+  GSettingsSchemaSource* source = g_settings_schema_source_get_default();
+  if (!source) return;
+
+  const char* base_id = "org.gnome.settings-daemon.plugins.media-keys";
+  const char* custom_id =
+      "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
+  const char* item_path =
+      "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/nanleaf-tray/";
+
+  g_autoptr(GSettingsSchema) base_schema =
+      g_settings_schema_source_lookup(source, base_id, TRUE);
+  g_autoptr(GSettingsSchema) custom_schema =
+      g_settings_schema_source_lookup(source, custom_id, TRUE);
+  if (!base_schema || !custom_schema) return;
+
+  g_autoptr(GSettings) media_keys = g_settings_new(base_id);
+  g_auto(GStrv) current = g_settings_get_strv(media_keys, "custom-keybindings");
+
+  g_autoptr(GPtrArray) updated = g_ptr_array_new();
+  bool found = false;
+  for (int i = 0; current && current[i] != nullptr; ++i) {
+    if (g_strcmp0(current[i], item_path) == 0) {
+      found = true;
+      if (enable) g_ptr_array_add(updated, current[i]);
+    } else {
+      g_ptr_array_add(updated, current[i]);
+    }
+  }
+  if (enable && !found) {
+    g_ptr_array_add(updated, const_cast<char*>(item_path));
+  }
+  g_ptr_array_add(updated, nullptr);
+
+  g_settings_set_strv(media_keys, "custom-keybindings",
+                      reinterpret_cast<const gchar* const*>(updated->pdata));
+
+  g_autoptr(GSettings) binding_settings =
+      g_settings_new_with_path(custom_id, item_path);
+  if (enable) {
+    g_autofree gchar* cmd = get_nanleaf_exec_command();
+    g_settings_set_string(binding_settings, "name", "NanLeaf Tray");
+    g_settings_set_string(binding_settings, "command", cmd);
+    g_settings_set_string(binding_settings, "binding", "<Super>F11");
+  } else {
+    g_settings_reset(binding_settings, "name");
+    g_settings_reset(binding_settings, "command");
+    g_settings_reset(binding_settings, "binding");
+  }
+  g_settings_sync();
+}
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
+
 
 #ifdef HAS_WEBKIT
 static void on_player_window_destroy(GtkWidget* w, gpointer user_data) {
@@ -42,9 +131,6 @@ static void on_player_fs_message(WebKitUserContentManager* manager,
   }
 }
 
-
-
-
 static gboolean on_player_bar_press(GtkWidget* w, GdkEventButton* ev,
                                     gpointer data) {
   if (ev->button == 1) {
@@ -61,6 +147,7 @@ static void on_player_pin_toggle(GtkToggleButton* btn, gpointer data) {
   gboolean active = gtk_toggle_button_get_active(btn);
   gtk_window_set_keep_above(win, active);
 }
+
 
 static void open_nanleaf_video_window(GtkWindow* main_win, const gchar* url,
                                       const gchar* title) {
@@ -266,9 +353,17 @@ static void open_nanleaf_video_window(GtkWindow* main_win, const gchar* url,
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  if (GTK_IS_WINDOW(self->main_window)) {
+    gtk_window_set_skip_taskbar_hint(self->main_window, FALSE);
+    gtk_window_set_skip_pager_hint(self->main_window, FALSE);
+    gtk_widget_show(GTK_WIDGET(self->main_window));
+    gtk_window_present(self->main_window);
+    return;
+  }
   g_application_hold(application);
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  self->main_window = window;
   gtk_window_set_default_size(window, 1280, 720);
   GdkGeometry hints;
   hints.min_width = 440;
@@ -375,9 +470,19 @@ static void my_application_activate(GApplication* application) {
         } else if (g_strcmp0(method, "maximize") == 0) {
           gtk_window_maximize(win);
         } else if (g_strcmp0(method, "hideToTray") == 0) {
+          MyApplication* app =
+              MY_APPLICATION(gtk_window_get_application(win));
+          if (app) app->is_hidden_to_tray = true;
           gtk_window_set_skip_taskbar_hint(win, TRUE);
           gtk_window_set_skip_pager_hint(win, TRUE);
           gtk_widget_hide(GTK_WIDGET(win));
+        } else if (g_strcmp0(method, "setGlobalTrayHotkey") == 0) {
+          FlValue* args = fl_method_call_get_args(method_call);
+          FlValue* en_val =
+              args ? fl_value_lookup_string(args, "enabled") : nullptr;
+          bool enabled = en_val && fl_value_get_bool(en_val);
+          set_desktop_tray_shortcut(enabled);
+
         } else if (g_strcmp0(method, "showVideo") == 0) {
           FlValue* args = fl_method_call_get_args(method_call);
           const gchar* url =
@@ -411,6 +516,7 @@ static void my_application_activate(GApplication* application) {
         fl_method_call_respond(method_call, response, nullptr);
       },
       window, nullptr);
+
 
 
 
@@ -520,29 +626,52 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
+  if (g_application_get_is_remote(application)) {
+    for (int i = 1; (*arguments)[i] != nullptr; ++i) {
+      if (g_strcmp0((*arguments)[i], "--toggle-tray") == 0) {
+        g_application_open(application, nullptr, 0, "toggle-tray");
+        *exit_status = 0;
+        return TRUE;
+      }
+    }
+    g_application_activate(application);
+    *exit_status = 0;
+    return TRUE;
+  }
+
   g_application_activate(application);
   *exit_status = 0;
 
   return TRUE;
 }
 
+static void my_application_open(GApplication* application,
+                                GFile**,
+                                gint,
+                                const gchar* hint) {
+  MyApplication* self = MY_APPLICATION(application);
+  if (g_strcmp0(hint, "toggle-tray") == 0) {
+    toggle_main_window_tray(self);
+  } else if (GTK_IS_WINDOW(self->main_window)) {
+    self->is_hidden_to_tray = false;
+    gtk_window_set_skip_taskbar_hint(self->main_window, FALSE);
+    gtk_window_set_skip_pager_hint(self->main_window, FALSE);
+    gtk_widget_show(GTK_WIDGET(self->main_window));
+    gtk_window_present_with_time(self->main_window, GDK_CURRENT_TIME);
+  }
+}
+
 // Implements GApplication::startup.
 static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
   // Perform any actions required at application startup.
-
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
 }
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
-
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }
+
 
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
@@ -553,6 +682,7 @@ static void my_application_dispose(GObject* object) {
 
 static void my_application_class_init(MyApplicationClass* klass) {
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
+  G_APPLICATION_CLASS(klass)->open = my_application_open;
   G_APPLICATION_CLASS(klass)->local_command_line =
       my_application_local_command_line;
   G_APPLICATION_CLASS(klass)->startup = my_application_startup;
@@ -560,7 +690,11 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+static void my_application_init(MyApplication* self) {
+  self->main_window = nullptr;
+  self->is_hidden_to_tray = false;
+}
+
 
 MyApplication* my_application_new() {
   // Set the program name to the application ID, which helps various systems
@@ -571,5 +705,7 @@ MyApplication* my_application_new() {
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     G_APPLICATION_HANDLES_OPEN, nullptr));
 }
+
+
