@@ -10093,7 +10093,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                   : _changeFontScale(1.0 - _fontScale),
           const SingleActivator(LogicalKeyboardKey.escape): _handleEscapeKey,
         },
-
         child: Focus(
           autofocus: true,
           child: Theme(
@@ -10104,47 +10103,20 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                 cursorColor: _atm.leafTint,
                 selectionColor: _atm.leafTint.withOpacity(0.25),
               ),
-              iconButtonTheme: _atm.name == 'Новогодняя сказка'
-                  ? const IconButtonThemeData(
-                      style: ButtonStyle(
-                        mouseCursor:
-                            WidgetStatePropertyAll(SystemMouseCursors.none),
-                      ),
-                    )
-                  : null,
-              filledButtonTheme: _atm.name == 'Новогодняя сказка'
-                  ? const FilledButtonThemeData(
-                      style: ButtonStyle(
-                        mouseCursor:
-                            WidgetStatePropertyAll(SystemMouseCursors.none),
-                      ),
-                    )
-                  : null,
-              textButtonTheme: _atm.name == 'Новогодняя сказка'
-                  ? const TextButtonThemeData(
-                      style: ButtonStyle(
-                        mouseCursor:
-                            WidgetStatePropertyAll(SystemMouseCursors.none),
-                      ),
-                    )
-                  : null,
             ),
             child: Scaffold(
               backgroundColor: _atm.bg,
               body: _wrapWithResizeEdges(
-                MouseRegion(
-                  cursor: _atm.name == 'Новогодняя сказка'
-                      ? SystemMouseCursors.none
-                      : MouseCursor.defer,
-                  child: Stack(
-                    children: [
-                      if (_atm.name != 'Новогодняя сказка')
-                        Positioned.fill(
-                          child: CustomPaint(
-                            painter:
-                                BotanicalCanvasPainter(tint: _atm.leafTint),
-                          ),
+                Stack(
+                  children: [
+                    if (_atm.name != 'Новогодняя сказка')
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter:
+                              BotanicalCanvasPainter(tint: _atm.leafTint),
                         ),
+                      ),
+
                       SafeArea(
                         child: Column(
                           children: [
@@ -10229,7 +10201,6 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
                                       ),
                                     ],
                                   );
-
                               if (viewport.maxHeight < 380) {
                                 return SingleChildScrollView(
                                   child: SizedBox(height: 380, child: content),
@@ -10253,73 +10224,74 @@ class _LeafGardenScreenState extends State<LeafGardenScreen> {
         ),
       ),
     ),
-  ),
-);
+  );
 }
 
 
 
+
   Widget _wrapWithResizeEdges(Widget child) {
-    if (_isWindowMaximized) return child;
     return Stack(
       children: [
         child,
-        Positioned(
-          left: 0,
-          top: 0,
-          bottom: 8,
-          width: 6,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.resizeLeftRight,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onPanStart: (_) =>
-                  _windowChannel.invokeMethod('startResize', 'left'),
+        if (!_isWindowMaximized) ...[
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 8,
+            width: 6,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.resizeLeftRight,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onPanStart: (_) =>
+                    _windowChannel.invokeMethod('startResize', 'left'),
+              ),
             ),
           ),
-        ),
-        Positioned(
-          right: 0,
-          top: 0,
-          bottom: 8,
-          width: 6,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.resizeLeftRight,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onPanStart: (_) =>
-                  _windowChannel.invokeMethod('startResize', 'right'),
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 8,
+            width: 6,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.resizeLeftRight,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onPanStart: (_) =>
+                    _windowChannel.invokeMethod('startResize', 'right'),
+              ),
             ),
           ),
-        ),
-        Positioned(
-          left: 8,
-          right: 8,
-          bottom: 0,
-          height: 6,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.resizeUpDown,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onPanStart: (_) =>
-                  _windowChannel.invokeMethod('startResize', 'bottom'),
+          Positioned(
+            left: 8,
+            right: 8,
+            bottom: 0,
+            height: 6,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.resizeUpDown,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onPanStart: (_) =>
+                    _windowChannel.invokeMethod('startResize', 'bottom'),
+              ),
             ),
           ),
-        ),
-        Positioned(
-          right: 0,
-          bottom: 0,
-          width: 14,
-          height: 14,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.resizeUpLeftDownRight,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onPanStart: (_) =>
-                  _windowChannel.invokeMethod('startResize', 'bottomRight'),
+          Positioned(
+            right: 0,
+            bottom: 0,
+            width: 14,
+            height: 14,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.resizeUpLeftDownRight,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onPanStart: (_) =>
+                    _windowChannel.invokeMethod('startResize', 'bottomRight'),
+              ),
             ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -10356,9 +10328,6 @@ class _WinterHolidayBackdropState extends State<_WinterHolidayBackdrop>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   late final List<_SnowFlakeData> _flakes;
-  final ValueNotifier<Offset?> _cursorNotifier = ValueNotifier<Offset?>(null);
-  bool _isClickable = false;
-  DateTime _lastHitTest = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
@@ -10382,71 +10351,31 @@ class _WinterHolidayBackdropState extends State<_WinterHolidayBackdrop>
     });
   }
 
-  void _updatePointer(Offset pos) {
-    _cursorNotifier.value = pos;
-
-    final now = DateTime.now();
-    if (now.difference(_lastHitTest).inMilliseconds < 45) return;
-    _lastHitTest = now;
-
-    SystemChannels.mouseCursor.invokeMethod<void>(
-      'activateSystemCursor',
-      const <String, dynamic>{'device': 1, 'kind': 'none'},
-    );
-
-    final hitResult = HitTestResult();
-    WidgetsBinding.instance.hitTestInView(
-      hitResult,
-      pos,
-      View.of(context).viewId,
-    );
-    bool foundClick = false;
-    for (final entry in hitResult.path) {
-      final target = entry.target;
-      if (target is RenderMouseRegion &&
-          target.cursor == SystemMouseCursors.click) {
-        foundClick = true;
-        break;
-      }
-    }
-    _isClickable = foundClick;
-  }
-
   @override
   void dispose() {
     _ctrl.dispose();
-    _cursorNotifier.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerHover: (e) => _updatePointer(e.localPosition),
-      onPointerMove: (e) => _updatePointer(e.localPosition),
-      child: IgnorePointer(
-        child: AnimatedBuilder(
-          animation: Listenable.merge([_ctrl, _cursorNotifier]),
-          builder: (context, _) {
-            return CustomPaint(
-              painter: _WinterScenePainter(
-                progress: _ctrl.value,
-                flakes: _flakes,
-                accent: widget.accent,
-                cursorPos: _cursorNotifier.value,
-                isClickable: _isClickable,
-              ),
-              size: Size.infinite,
-            );
-          },
-        ),
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, _) {
+          return CustomPaint(
+            painter: _WinterScenePainter(
+              progress: _ctrl.value,
+              flakes: _flakes,
+              accent: widget.accent,
+            ),
+            size: Size.infinite,
+          );
+        },
       ),
     );
   }
 }
-
-
 
 class _SnowFlakeData {
   final double xRatio;
@@ -10472,15 +10401,11 @@ class _WinterScenePainter extends CustomPainter {
   final double progress;
   final List<_SnowFlakeData> flakes;
   final Color accent;
-  final Offset? cursorPos;
-  final bool isClickable;
 
   const _WinterScenePainter({
     required this.progress,
     required this.flakes,
     required this.accent,
-    required this.cursorPos,
-    this.isClickable = false,
   });
 
   @override
@@ -10488,6 +10413,7 @@ class _WinterScenePainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     if (w <= 0 || h <= 0) return;
+
 
 
 
@@ -10821,91 +10747,11 @@ class _WinterScenePainter extends CustomPainter {
       drawSnowflakeCrystal(Offset(x, y), f.radius, spin, f.opacity);
     }
 
-    // 7. Крупный красный новогодний курсор (стрелка / новогодняя варежка)
-    if (cursorPos != null) {
-      final p = cursorPos!;
-      if (isClickable) {
-        // Новогодняя красная рука-указатель с белой меховой манжетой
-        final handPath = Path()
-          ..moveTo(p.dx, p.dy)
-          ..lineTo(p.dx, p.dy + 15)
-          ..lineTo(p.dx - 4.5, p.dy + 12)
-          ..quadraticBezierTo(
-              p.dx - 7.5, p.dy + 14.5, p.dx - 4.0, p.dy + 18.5)
-          ..lineTo(p.dx + 1.5, p.dy + 25.5)
-          ..lineTo(p.dx + 13.5, p.dy + 25.5)
-          ..lineTo(p.dx + 15.5, p.dy + 14.5)
-          ..quadraticBezierTo(
-              p.dx + 15.5, p.dy + 10.5, p.dx + 11.5, p.dy + 10.5)
-          ..lineTo(p.dx + 11.5, p.dy + 9.0)
-          ..quadraticBezierTo(
-              p.dx + 11.5, p.dy + 7.5, p.dx + 8.0, p.dy + 7.5)
-          ..lineTo(p.dx + 8.0, p.dy + 6.5)
-          ..quadraticBezierTo(p.dx + 8.0, p.dy + 5.0, p.dx + 4.8, p.dy + 5.0)
-          ..lineTo(p.dx + 4.8, p.dy)
-          ..quadraticBezierTo(p.dx + 2.4, p.dy - 1.5, p.dx, p.dy)
-          ..close();
-
-        canvas.drawPath(
-          handPath.shift(const Offset(1.5, 1.8)),
-          Paint()..color = Colors.black.withOpacity(0.24),
-        );
-        canvas.drawPath(handPath, Paint()..color = accent);
-        canvas.drawPath(
-          handPath,
-          Paint()
-            ..color = const Color(0xFFFFFFFF)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.0
-            ..strokeJoin = StrokeJoin.round,
-        );
-        // Белая меховая манжета снизу
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(p.dx + 0.5, p.dy + 23.0, 14.0, 5.2),
-            const Radius.circular(2.6),
-          ),
-          Paint()..color = const Color(0xFFFFFFFF),
-        );
-      } else {
-        // Крупная красная новогодняя стрелка
-        final arrowPath = Path()
-          ..moveTo(p.dx, p.dy)
-          ..lineTo(p.dx, p.dy + 27)
-          ..lineTo(p.dx + 6.8, p.dy + 20.5)
-          ..lineTo(p.dx + 12.0, p.dy + 30.5)
-          ..lineTo(p.dx + 15.8, p.dy + 28.4)
-          ..lineTo(p.dx + 10.5, p.dy + 18.4)
-          ..lineTo(p.dx + 19.2, p.dy + 18.4)
-          ..close();
-
-        canvas.drawPath(
-          arrowPath.shift(const Offset(1.5, 1.8)),
-          Paint()..color = Colors.black.withOpacity(0.24),
-        );
-        canvas.drawPath(arrowPath, Paint()..color = accent);
-        canvas.drawPath(
-          arrowPath,
-          Paint()
-            ..color = const Color(0xFFFFFFFF)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.0
-            ..strokeJoin = StrokeJoin.round,
-        );
-        // Белый помпончик на хвосте
-        canvas.drawCircle(
-          Offset(p.dx + 14.5, p.dy + 30.2),
-          3.2,
-          Paint()..color = const Color(0xFFFFFFFF),
-        );
-      }
-    }
   }
 
   @override
   bool shouldRepaint(covariant _WinterScenePainter oldDelegate) => true;
 }
-
 
 class _SvgRichTextController extends TextEditingController {
   Color iconColor;
@@ -10928,6 +10774,7 @@ class _SvgRichTextController extends TextEditingController {
       return String.fromCharCode(0xE000 + idx);
     });
   }
+
 
   static String decodeFromGlyphs(String text, List<String> svgPaths) {
     if (svgPaths.isEmpty) return text;
